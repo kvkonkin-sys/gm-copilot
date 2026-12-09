@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "labor": {"value": 650, "unit": "₽/ч", "with_contributions": true, "state": "confirmed", "by": "Иванова Анна",
+           "date": "2026-11-02", "source": "приказ о тарифах № 14 (учебный)", "valid_until": "2027-02-01"},
+ "overhead": {"base": "machine_hour", "value": 900, "unit": "₽/ч", "state": "placeholder",
+              "date": "2026-11-02", "source": "оценка экономиста, не подтверждена", "valid_until": "2027-02-01"},
+ "margin": {"kind": "markup", "default": 25, "by_customer": {}, "by_job_type": {}, "state": "confirmed",
+            "by": "Иванова Анна", "date": "2026-11-02", "source": "политика цен (учебная)", "valid_until": "2027-02-01"},
+ "vat": {"value": 22, "usn": false, "state": "confirmed", "by": "Иванова Анна", "date": "2026-11-02",
+         "source": "Налоговый кодекс РФ, ст. 164", "valid_until": "2027-12-31"}
+}

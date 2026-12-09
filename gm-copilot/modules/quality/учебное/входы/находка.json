@@ -1,0 +1,27 @@
+{
+ "ncr_ref": "АН-2026-041",
+ "site": "Северная",
+ "part_number": "ПГ.302.118",
+ "part_number_verbatim": "Втулка ПГ.302.118",
+ "part_revision": "изм. 2",
+ "production_wo": "ЗП-0502",
+ "production_wo_verbatim": "0502",
+ "lot_number": "П-2291",
+ "lot_number_verbatim": "2291",
+ "operation": "010 Токарная",
+ "machine": "ТК-1",
+ "supplier": null,
+ "found_by": "ОТК, контролёр смены 1",
+ "found_at": "2026-12-05T10:30:00+05:00",
+ "condition_found": "Диаметр 20H7 измерен 20,027 мм при допуске 20,000…20,021 мм",
+ "measurements": [
+  {"characteristic": "Диаметр 20H7", "measured": 20.027, "nominal": 20.0, "tolerance": "H7 (+0,021)",
+   "lower": 20.0, "upper": 20.021, "uom": "мм", "gage": "нутромер НИ-3", "gage_valid_until": "2026-12-01",
+   "source_ref": "журнал ОТК, запись 2026-12-05 10:30"}
+ ],
+ "is_subjective": false,
+ "qty_found": 1,
+ "qty_found_reason": null,
+ "uom": "шт",
+ "customer_complaint": false
+}

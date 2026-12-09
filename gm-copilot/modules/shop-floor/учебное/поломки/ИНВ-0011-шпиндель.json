@@ -1,0 +1,31 @@
+{
+ "contract_version": "3+ru.2",
+ "site": "Основная",
+ "asset_id": "ИНВ-0011",
+ "asset_id_verbatim": "ИНВ-0011",
+ "started_at": "2026-12-04T18:41:00+05:00",
+ "ended_at": null,
+ "duration_minutes": null,
+ "reason_code": "МЕХ-04",
+ "reason_text": "Шум шпинделя, затем остановка по ошибке привода",
+ "production_wo": "ЦБ-000431",
+ "production_wo_verbatim": "ЦБ-000431",
+ "shift": "08:00",
+ "production_day": "2026-12-04",
+ "source_system": "breakdown_diagnosis",
+ "source_ref": "поломки/ИНВ-0011-шпиндель",
+ "diagnosis_ref": "поломки/ИНВ-0011-шпиндель",
+ "leading_cause": "износ подшипника шпинделя",
+ "leading_cause_confidence": "medium",
+ "cited_work_orders": [
+  "РМ-0360"
+ ],
+ "safety_flagged": false,
+ "safety_reason": "признаков угрозы не видно",
+ "pm_adjustment_proposed": true,
+ "maintenance_wo": null,
+ "diagnosis_state": "advisory",
+ "technician_step": "pending",
+ "supersedes": null,
+ "superseded_by": null
+}

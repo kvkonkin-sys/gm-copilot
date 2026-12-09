@@ -1,0 +1,19 @@
+{
+ "containment": [
+  {"location": "installed_at_customer", "qty": null, "uom": "шт", "checked": false,
+   "action": "Спросить заказчика, ставились ли детали в изделия или ушли дальше", "urgency": "immediate",
+   "owner": null, "customer": "ООО «Пример-Гидравлика»", "source_ref": "в наших записях не видно — спросить заказчика"},
+  {"location": "at_customer", "qty": 120, "uom": "шт", "checked": true,
+   "action": "Уведомить заказчика, попросить изолировать приёмку по УПД № 7781", "urgency": "immediate",
+   "owner": null, "customer": "ООО «Пример-Гидравлика»", "source_ref": "1С: УПД № 7781"},
+  {"location": "in_transit", "qty": 60, "uom": "шт", "checked": true,
+   "action": "Остановить отгрузку у перевозчика, вернуть на склад", "urgency": "immediate",
+   "owner": null, "customer": "ООО «Пример-Гидравлика»", "source_ref": "1С: УПД № 7790, в пути"},
+  {"location": "wip_at_machine", "qty": 60, "uom": "шт", "checked": true,
+   "action": "Остановить следующую операцию, держать у ТК-1 с биркой акта", "urgency": "immediate",
+   "owner": null, "customer": null, "source_ref": "маршрутная карта ЗП-0502, НЗП на 2026-12-05"},
+  {"location": "finished_goods", "qty": 240, "uom": "шт", "checked": true,
+   "action": "Переместить в изолятор брака, бирка с номером акта", "urgency": "same_day",
+   "owner": null, "customer": null, "source_ref": "1С: остатки склада ГП на 2026-12-05"}
+ ]
+}

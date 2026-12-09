@@ -1,0 +1,21 @@
+{
+ "site_zone": "+05:00",
+ "day_start": "07:00",
+ "night_shift_rule": "ночная смена относится к суткам, в которые началась",
+ "search_window_min": 30,
+ "sources": [
+  {"name": "MES", "zone": "+05:00", "naive": false, "offset_min": 0,
+   "covers_from": "2026-11-20T00:00:00+05:00", "covers_to": "2026-12-05T23:59:00+05:00"},
+  {"name": "датчики", "zone": "UTC", "naive": true, "offset_min": 0,
+   "covers_from": "2026-11-19T19:00:00", "covers_to": "2026-12-05T18:00:00"},
+  {"name": "ремонты", "zone": "+05:00", "naive": true, "offset_min": 0, "entered_later": true,
+   "covers_from": "2026-11-01T00:00:00", "covers_to": "2026-12-05T23:59:00"}
+ ],
+ "anchor": {"event": "остановка ТК-1", "source_a": "MES", "time_a": "2026-12-02T09:12:00+05:00",
+            "source_b": "датчики", "time_b": "2026-12-02T04:13:00"},
+ "event_window": {"from": "2026-12-01T00:00:00+05:00", "to": "2026-12-05T10:30:00+05:00"},
+ "orders": [
+  {"order": "ЗП-0501", "data_join": true, "source_ref": "кейс/выпуск.csv, партия П-2291"},
+  {"order": "ЗП-0502", "data_join": true, "source_ref": "кейс/выпуск.csv, партия П-2291"}
+ ]
+}

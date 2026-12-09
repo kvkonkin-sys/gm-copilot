@@ -1,0 +1,33 @@
+{
+ "profile_version": 1,
+ "company": "ООО «Учебный механический завод»",
+ "default_site": "Основная",
+ "sites": {
+  "Основная": {
+   "time_zone": "Asia/Yekaterinburg",
+   "day_start": "08:00",
+   "shifts": [
+    "08:00",
+    "20:00"
+   ],
+   "night_shift": "start",
+   "source_clocks": {
+    "downtime": "local",
+    "maintenance": "local",
+    "sensors": "local"
+   }
+  }
+ },
+ "ppr_codes": [
+  "ППР",
+  "ПЛАНОВЫЙ РЕМОНТ",
+  "ТО"
+ ],
+ "uncoded_codes": [
+  "прочее",
+  "прочие",
+  "другое",
+  "без причины",
+  "-"
+ ]
+}

@@ -1,0 +1,77 @@
+{
+  "contract_version": "1+ru.1",
+  "event_ref": "ЗК-учебное",
+  "site": "Северная",
+  "procedure": "свободная",
+  "buyer": {
+    "company": "ООО «Учебмаш»",
+    "nds_k_vychetu": true,
+    "reply_to": "zakupki@uchebmash.example",
+    "tech_contact": "технолог Иванов П. С., +7 900 000-00-00"
+  },
+  "part": {
+    "number": "ПГ.302.118",
+    "name": "Втулка",
+    "operation": "оксидирование",
+    "catalog_item": false,
+    "revision_drawing": {"value": "2", "source": "Чертёж ПГ.302.118.pdf, основная надпись"},
+    "revision_erp_location": "реквизит «Изменение» номенклатуры",
+    "revision_erp": {"value": "2", "source": "Номенклатура.csv, строка 14", "as_of": "2026-12-01"},
+    "revision_orders": [{"value": "2", "source": "заказ на производство ЗП-0490", "as_of": "2026-12-01"}]
+  },
+  "security_marking": {"value": "нет", "source": "Чертёж ПГ.302.118.pdf, основная надпись"},
+  "security_clearance": null,
+  "documents": [
+    {"name": "Чертёж ПГ.302.118 изм. 2.pdf", "type": "чертёж", "sheets": 1},
+    {"name": "Требования к качеству поставок, ред. 3.pdf", "type": "требования", "sheets": 4}
+  ],
+  "breaks": [{"qty": 100, "uom": "шт"}, {"qty": 500, "uom": "шт"}],
+  "demand": {
+    "usage": {"file": "потребление.csv", "window": ["2026-06-01", "2026-11-30"], "as_of": "2026-12-01", "uom": "шт"},
+    "open_orders": {"value": 600, "uom": "шт", "due": "2027-02-15", "as_of": "2026-12-01",
+                    "source": "Заказы.csv, заказ ЗП-0490"},
+    "forecast": {"value": 3000, "uom": "шт", "period": "2027 году", "source": "план продаж на 2027 год"}
+  },
+  "delivery": {
+    "first_article_by": "2027-01-20",
+    "start_event": "передачи деталей",
+    "start_date": "2027-01-11",
+    "schedule": "далее партиями по 500 шт раз в месяц",
+    "source": "план производства цеха"
+  },
+  "quality": {
+    "revision": "ред. 3 от 2026-09-01",
+    "program_chosen": "",
+    "clauses": [
+      {"name": "Сертификат на систему менеджмента качества", "text": "действующий", "program": ""},
+      {"name": "Первая партия", "text": "с полным замером по чертежу", "program": ""},
+      {"name": "Сертификат соответствия", "text": "на каждую партию", "program": ""},
+      {"name": "Аудит", "text": "допуск покупателя и его заказчика к аудиту процесса", "program": ""},
+      {"name": "Изменения", "text": "уведомление до изменения процесса, материалов или площадки", "program": ""},
+      {"name": "Хранение записей", "text": "3 года", "program": ""},
+      {"name": "Прослеживаемость", "text": "номер партии на каждой упаковке", "program": ""}
+    ]
+  },
+  "terms": {
+    "payment": "оплата 30 календарных дней после приёмки",
+    "freight": "доставка до склада покупателя",
+    "packaging": "тара поставщика, по 50 шт в коробке",
+    "liability": "по договору поставки",
+    "tooling_ownership": "оснастка, оплаченная покупателем, — собственность покупателя"
+  },
+  "response_due": "2026-12-15",
+  "candidates": [
+    {"inn": "6600000011", "name": "ООО «Уралоксид»", "approval_status": "approved",
+     "basis": "таблица одобренных, строка «Оксидирование»", "email": "sales@uraloksid.example",
+     "requalification": "", "incumbent": true, "invite": true},
+    {"inn": "6600000022", "name": "ООО «Гальванотех»", "approval_status": "not_confirmed_approved",
+     "basis": "контрагент 1С, вид «гальваника»; в таблице одобренных нет", "email": "info@galvanoteh.example",
+     "requalification": "первая партия с полным замером и аудит процесса", "incumbent": false, "invite": true},
+    {"inn": "660000000033", "name": "ИП Сомов Д. Н.", "approval_status": "not_confirmed_approved",
+     "basis": "назвал закупщик", "email": "",
+     "requalification": "первая партия с полным замером и аудит процесса", "incumbent": false, "invite": true}
+  ],
+  "incumbent": {"inn": "6600000011", "name": "ООО «Уралоксид»", "unit_price": 41.5, "total": 20750,
+                "po_number": "ЗК-0091", "source": "Заказы поставщикам.csv, ЗК-0091", "history": []},
+  "triggered_by": {"kind": "direct"}
+}

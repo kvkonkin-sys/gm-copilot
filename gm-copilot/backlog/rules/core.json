@@ -1,0 +1,52 @@
+{
+ "imya": "ядро",
+ "sostoyaniya": ["backlog", "gotovitsya", "analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno", "otmeneno"],
+ "polya": {
+  "nazvanie":   {"kto_pishet": "biznes", "na_stranice": true},
+  "zakazchik":  {"kto_pishet": "biznes", "na_stranice": true},
+  "driver":     {"kto_pishet": "biznes", "na_stranice": true},
+  "vid-effekta":{"kto_pishet": "biznes", "na_stranice": true},
+  "stranica":   {"kto_pishet": "biznes", "na_stranice": false},
+  "sistema":    {"kto_pishet": "it",     "na_stranice": false},
+  "ke":         {"kto_pishet": "it",     "na_stranice": false},
+  "dostizhenie":{"kto_pishet": "biznes", "na_stranice": false},
+  "osnovanie-otmeny": {"kto_pishet": "lyuboy", "na_stranice": false}
+ },
+ "cheklisty": ["gotovnost", "priemka", "rezultat"],
+ "konteyner": {
+  "nachalo": ["развитие", "поддержка", "доработка", "сопровождение", "прочие", "сервисы для", "улучшение", "задачи"],
+  "period": "(20\\d\\d|\\b[1-4] ?кв|\\bq[1-4]\\b|квартал|\\bpi ?\\d)"
+ },
+ "pravila": [
+  {"id": "stranica", "chto": "у замысла в работе нет страницы", "vid": "pole-obyazatelno", "pole": "stranica",
+   "sostoyaniya": ["gotovitsya", "analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno"]},
+  {"id": "zakazchik", "chto": "не назван заказчик", "vid": "pole-obyazatelno", "pole": "zakazchik",
+   "sostoyaniya": ["gotovitsya", "analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno"]},
+  {"id": "driver", "chto": "не назван драйвер", "vid": "pole-obyazatelno", "pole": "driver",
+   "sostoyaniya": ["gotovitsya", "analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno"]},
+  {"id": "effekt", "chto": "не выбрано, что мерим: деньги, косвенный эффект, пользование или «без метрики»", "vid": "effekt-vybran",
+   "sostoyaniya": ["analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno"]},
+  {"id": "sistema", "chto": "ИТ взяло в работу, а затронутые системы не названы", "vid": "pole-obyazatelno", "pole": "sistema",
+   "sostoyaniya": ["analiz", "proizvodstvo", "gotovo-tehnicheski"]},
+  {"id": "ke", "chto": "ИТ взяло в работу, а КЭ не названы", "vid": "pole-obyazatelno", "pole": "ke",
+   "sostoyaniya": ["analiz", "proizvodstvo", "gotovo-tehnicheski"]},
+  {"id": "gotovnost", "chto": "ушло в ИТ без отмеченной готовности", "vid": "cheklist-polon", "cheklist": "gotovnost",
+   "sostoyaniya": ["analiz", "proizvodstvo", "gotovo-tehnicheski", "resheno"]},
+  {"id": "priemka-ranshe", "chto": "приёмка отмечена раньше, чем выпущено", "vid": "cheklist-ne-ranshe", "cheklist": "priemka",
+   "sostoyaniya": ["backlog", "gotovitsya", "analiz", "proizvodstvo"]},
+  {"id": "rezultat", "chto": "закрыто без решения по эффекту", "vid": "pole-obyazatelno", "pole": "dostizhenie",
+   "sostoyaniya": ["resheno"]},
+  {"id": "otmena", "chto": "отменено без основания", "vid": "pole-obyazatelno", "pole": "osnovanie-otmeny",
+   "sostoyaniya": ["otmeneno"]},
+  {"id": "zalezhalos-90", "chto": "лежит в бэклоге 90–180 дней — навести порядок", "vid": "zalezhalos", "ot": 90, "do": 180,
+   "sostoyaniya": ["backlog"]},
+  {"id": "zalezhalos-180", "chto": "лежит в бэклоге больше 180 дней — закрыть или вернуть в работу", "vid": "zalezhalos", "ot": 180,
+   "sostoyaniya": ["backlog"]},
+  {"id": "konteyner", "chto": "контейнер вместо замысла", "vid": "nazvanie-konteyner",
+   "sostoyaniya": ["backlog", "gotovitsya", "analiz", "proizvodstvo", "gotovo-tehnicheski"]},
+  {"id": "zapreshcheno", "chto": "заполнено поле, которое не ведём", "vid": "pole-zapreshcheno"},
+  {"id": "metki", "chto": "метка не из словаря", "vid": "metki-iz-slovarya"},
+  {"id": "para", "chto": "страница и трекер разъехались", "vid": "para"},
+  {"id": "pisatel", "chto": "поле записал не тот, кто за него отвечает", "vid": "kto-pishet"}
+ ]
+}

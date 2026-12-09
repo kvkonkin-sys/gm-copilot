@@ -1,0 +1,19 @@
+{
+ "contract_version": "3+ru.1",
+ "site": "Основная",
+ "asset_id": "ИНВ-0015",
+ "asset_id_verbatim": "ИНВ-0015",
+ "started_at": "2026-12-04T12:00:00+05:00",
+ "ended_at": "2026-12-04T12:15:00+05:00",
+ "duration_minutes": 15,
+ "reason_code": "ЭЛ-02",
+ "reason_text": "Сбой привода подачи",
+ "production_wo": null,
+ "production_wo_verbatim": null,
+ "shift": "08:00",
+ "production_day": "2026-12-04",
+ "source_system": "breakdown_diagnosis",
+ "source_ref": "поломки/ИНВ-0015-привод",
+ "diagnosis_state": "advisory",
+ "technician_step": "skipped"
+}

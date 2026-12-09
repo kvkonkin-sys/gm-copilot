@@ -1,0 +1,16 @@
+{
+ "determination": "supplier_caused",
+ "confidence": "medium",
+ "supplier_inn": "0012345673",
+ "supplier_name": "ООО «Поставщик-А»",
+ "purchase_doc": "УПД № 5512",
+ "received_at": null,
+ "part_revision": "изм. 2",
+ "qty_affected": null,
+ "evidence_for": [
+  "Все отказы — в партии П-2291 (таблица чисел, раздел «группировка»)"
+ ],
+ "evidence_against": [
+  "Сдвиг ровный с первой точки партии, как при смене наладки (таблица чисел, раздел «карта»)"
+ ]
+}

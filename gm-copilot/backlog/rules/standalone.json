@@ -1,0 +1,22 @@
+{
+ "imya": "без мода",
+ "srez_obshchiy": "mod:portfel portfolio.py srez kluch={epic}",
+ "proekt": "BL",
+ "tip": "Замысел",
+ "postoyannye": {},
+ "oblast": null,
+ "statusy": {
+  "backlog": "в бэклоге", "gotovitsya": "готовится", "analiz": "в аналитике", "proizvodstvo": "в производстве",
+  "gotovo-tehnicheski": "технически готово", "resheno": "решено", "otmeneno": "отменено"
+ },
+ "polya": {
+  "nazvanie": "название", "zakazchik": "заказчик", "driver": "драйвер", "vid-effekta": "вид эффекта",
+  "stranica": "страница", "sistema": "системы", "ke": "КЭ", "dostizhenie": "достижение результата",
+  "osnovanie-otmeny": "основание отмены"
+ },
+ "nositeli": {},
+ "ssylka": "",
+ "zapreshcheno": [],
+ "cheklisty": {"gotovnost": "готовность", "priemka": "приёмка", "rezultat": "результат"},
+ "metki": {"postoyannye": [], "bez_metriki": "bez-metriki-effekta", "slovar": ["bez-metriki-effekta"], "prefiks_sluzhebnyh": "bl-"}
+}
