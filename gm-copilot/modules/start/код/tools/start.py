@@ -180,7 +180,7 @@ def cmd_next(args):
     sh = D.poryadok(D.shagi(m, now, today), iz)
     svezh = D.svezhest(m)
     ne_vzyato = len(m.get('not_taken') or [])
-    hvost = ('\nНе взято записей: %d — что и почему, видно на странице «Предприятие сегодня».' % ne_vzyato) if ne_vzyato \
+    hvost = ('\nНе учтено записей: %d — какие и почему, видно на странице «Предприятие сегодня».' % ne_vzyato) if ne_vzyato \
         else ''
     if not sh:
         return answer(0, 'OK', say('По записям на %s ничего не висит.\n%s%s' % (

@@ -146,7 +146,7 @@ def read(f):
     except OSError as e:
         return None, 'файл не открывается: %s' % type(e).__name__
     if not isinstance(z, dict):
-        return None, 'файл — не запись договора'
+        return None, 'файл — не запись по форме набора'
     return z, None
 
 
@@ -157,7 +157,7 @@ def major(v):
 def need(z, fields):
     """Нет обязательных полей договора → строка «нет полей: …», иначе None."""
     net = [p for p in fields if z.get(p) in (None, '')]
-    return ('нет обязательных полей договора: %s' % ', '.join(net)) if net else None
+    return ('нет обязательных полей формы записи: %s' % ', '.join(net)) if net else None
 
 
 # ---------------------------------------------------------------- разбор по договорам
@@ -170,7 +170,7 @@ def chk_profile(z):
 
 def chk_day(z):
     if z.get('contract') not in (None, 'pulse-day-record'):
-        return 'запись другого договора: «%s»' % z.get('contract')
+        return 'запись другой формы: «%s»' % z.get('contract')
     if major(z.get('contract_version')) != '1':
         return 'версия записи суток %s — читаю 1' % z.get('contract_version')
     bad = need(z, ('record_key', 'site', 'production_day', 'run_timestamp'))
@@ -179,7 +179,7 @@ def chk_day(z):
     if day_of(z.get('production_day')) is None:
         return 'сутки «%s» — не дата' % z.get('production_day')
     if not isinstance(z.get('loss_rub'), dict) or 'data_complete' not in z:
-        return 'нет обязательных полей договора: loss_rub, data_complete'
+        return 'нет обязательных полей формы записи: loss_rub, data_complete'
     for k in ('production_day', 'run_timestamp', 'data_as_of'):
         if from_future(z.get(k), z.get('site')):
             return '%s %s — из будущего: записи не доверяю' % (k, z.get(k))
@@ -214,7 +214,7 @@ def chk_act(z):
 
 def chk_scrap(z):
     if z.get('contract') not in (None, 'ncr-effect'):
-        return 'запись другого договора: «%s»' % z.get('contract')
+        return 'запись другой формы: «%s»' % z.get('contract')
     if major(z.get('contract_version')) != '1':
         return 'версия денег брака %s — читаю 1' % z.get('contract_version')
     bad = need(z, ('istochnik', 'site', 'data', 'sostoyanie', 'currency'))
@@ -242,9 +242,9 @@ def chk_inquiry(z):
 
 def chk_quote(z):
     if z.get('contract') not in (None, 'quote') or major(z.get('contract_version')) != '1':
-        return 'запись КП другого договора или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
+        return 'запись КП другой формы или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
     if not z.get('ref') or not isinstance(z.get('revisions'), list):
-        return 'нет обязательных полей договора: ref, revisions'
+        return 'нет обязательных полей формы записи: ref, revisions'
     for r in z['revisions']:
         if isinstance(r, dict) and from_future(r.get('at'), z.get('site')):
             return 'редакция %s от %s — из будущего: записи не доверяю' % (r.get('rev'), r.get('at'))
@@ -257,7 +257,7 @@ def chk_quote(z):
 
 def chk_effect(z):
     if z.get('contract') not in (None, 'quote-effect') or major(z.get('contract_version')) != '1':
-        return 'эффект КП другого договора или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
+        return 'эффект КП другой формы или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
     bad = need(z, ('istochnik', 'vid', 'sostoyanie', 'currency'))
     if bad:
         return bad
@@ -288,7 +288,7 @@ def chk_bid(z):
 
 def chk_tracking(z):
     if z.get('contract') not in (None, 'supplier-bid') or major(z.get('contract_version')) != '1':
-        return 'учёт ответов другого договора или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
+        return 'учёт ответов другой формы или версии: %s %s' % (z.get('contract'), z.get('contract_version'))
     bad = need(z, ('event_ref', 'written_at'))
     if bad:
         return bad
@@ -815,7 +815,7 @@ def _links(V, days, breakdowns, acts, sales, supply, fin):
         elif p['trigger'] == 'supplier_caused_flag':
             L.append({'kind': 'purchase_for', 'state': 'yes', 'source': 'закупка %s' % p['event_ref'],
                       'by': 'triggered_by.ref записи выбора',
-                      'text': 'Закупка %s — по флагу «вина поставщика» (%s).' % (p['event_ref'], p['trigger_ref'])})
+                      'text': 'Закупка %s — по отметке «вина поставщика» (%s).' % (p['event_ref'], p['trigger_ref'])})
     return L
 
 

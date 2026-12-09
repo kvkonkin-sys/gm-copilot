@@ -303,7 +303,7 @@ class Sources:
         if not name:
             return None, ''
         if name in self.formed:
-            return self.formed[name], 'по манифесту'
+            return self.formed[name], 'по описи выгрузок'
         p = self.paths.get(role)
         if p and os.path.exists(p):
             return datetime.datetime.fromtimestamp(os.path.getmtime(p)), 'по времени файла'

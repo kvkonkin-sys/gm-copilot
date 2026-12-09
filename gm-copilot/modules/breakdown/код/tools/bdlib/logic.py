@@ -203,7 +203,7 @@ def resolve_rate(pr, day):
     d = parse_date(r['date'])
     if d is None or day > d + datetime.timedelta(days=int(r.get('valid_days') or RATE_DAYS)):
         return None, 'срок годности ставки простоя истёк'
-    return v, 'ставка %s (%s)' % ('— заглушка' if r.get('kind') == 'placeholder' else 'подтверждена',
+    return v, 'ставка %s (%s)' % ('условная, не подтверждена' if r.get('kind') == 'placeholder' else 'подтверждена',
                                    r.get('source') or 'источник не указан')
 
 
@@ -283,11 +283,11 @@ def history(event, src, rules, pr, now):
         F.add('q.%s.records' % name, 'Запрос %s: записей' % ('1' if name == 'asset' else '2'), len(q),
               src.origin, filt)
         F.add('q.%s.usable' % name, 'Запрос %s: содержательных' % ('1' if name == 'asset' else '2'), sub,
-              'этот прогон', 'не шаблон и не пустая запись')
+              'расчёт разбора', 'не шаблон и не пустая запись')
         F.add('q.%s.template' % name, 'Запрос %s: шаблонных' % ('1' if name == 'asset' else '2'), c['template'],
-              'этот прогон', 'один текст на станках разных моделей')
+              'расчёт разбора', 'один текст на станках разных моделей')
         F.add('q.%s.empty' % name, 'Запрос %s: пустых по смыслу' % ('1' if name == 'asset' else '2'), c['empty'],
-              'этот прогон', 'только «отремонтировано», «исправлено» и подобное')
+              'расчёт разбора', 'только «отремонтировано», «исправлено» и подобное')
     h['q1'] = OrderedDict([('filter', f1), ('rows', q1)])
     h['q2'] = OrderedDict([('filter', f2), ('rows', q2), ('stems', keys)])
     h['citable'] = sorted({x['ticket'] for x in q1 + q2 if x['class'] in ('own', 'model_repeat')})
@@ -316,7 +316,7 @@ def history(event, src, rules, pr, now):
     gap = None
     if len(dates) >= 2:
         gap = round(sum((b - a).days for a, b in zip(dates, dates[1:])) / (len(dates) - 1))
-        F.add('corrective.gap', 'Между аварийными ремонтами станка в среднем, дн.', gap, 'этот прогон',
+        F.add('corrective.gap', 'Между аварийными ремонтами станка в среднем, дн.', gap, 'расчёт разбора',
               'даты открытия заявок: %s' % ', '.join(fmt_day(d) for d in dates))
     h['corrective_gap'] = gap
     # признаки угрозы из истории станка
@@ -665,7 +665,7 @@ def validate_record(rec):
     """Запись по договору → список нарушений (пустой — годна)."""
     errs = []
     if tuple(rec) != DOWNTIME_FIELDS:
-        errs.append('поля не по договору')
+        errs.append('поля не по форме записи')
     for k in REQUIRED:
         if rec.get(k) in (None, ''):
             errs.append('обязательное поле пусто: %s' % k)
@@ -681,11 +681,11 @@ def validate_record(rec):
     if rec.get('duration_minutes') == 0 and rec.get('ended_at') is None:
         errs.append('идущий простой с нулём минут')
     if rec.get('diagnosis_state') not in ('advisory', 'technician_confirmed', 'superseded'):
-        errs.append('diagnosis_state не из договора')
+        errs.append('diagnosis_state не по форме записи')
     if rec.get('technician_step') not in ('confirmed', 'pending', 'skipped'):
-        errs.append('technician_step не из договора')
+        errs.append('technician_step не по форме записи')
     if rec.get('leading_cause_confidence') not in (None, 'high', 'medium', 'low'):
-        errs.append('leading_cause_confidence не из договора')
+        errs.append('leading_cause_confidence не по форме записи')
     if rec.get('diagnosis_state') == 'technician_confirmed' and rec.get('technician_step') != 'confirmed':
         errs.append('подтверждено без шага наладчика')
     if (rec.get('diagnosis_state') == 'superseded') != bool(rec.get('superseded_by')):
@@ -958,7 +958,7 @@ def fleet(src, rules, pr, now, wfrom=None, wto=None):
     F.add('fleet.uncoded', 'Событий без причины или «прочее»', unc, basis, period)
     share = round(unc / float(total), 3) if total else None
     F.add('fleet.uncoded_share', 'Доля событий без причины, %', round(share * 100, 1) if share is not None else None,
-          'этот прогон', 'без причины / все события')
+          'расчёт разбора', 'без причины / все события')
     model = OrderedDict([
         ('period', period), ('from', str(d_from) if d_from else None), ('to', str(d_to) if d_to else None),
         ('basis', basis), ('clock', words), ('origin', src.origin), ('events', total), ('uncoded', unc),

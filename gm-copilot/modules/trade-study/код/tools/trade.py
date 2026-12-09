@@ -327,7 +327,7 @@ def zagruzit_varianty(p, M):
         if not isinstance(d, dict) or d.get('contract') != 'variant-manifest':
             return None, ['%s: поле contract должно быть «variant-manifest»' % _put(p)]
         if d.get('contract_version') != KONTRAKT:
-            return None, ['%s: версия договора «%s», программа читает «%s» — перепиши файл по договору'
+            return None, ['%s: версия формы записи «%s», программа читает «%s» — перепиши файл по форме'
                           % (_put(p), d.get('contract_version'), KONTRAKT)]
         for pole in ('site', 'study_ref'):
             if d.get(pole) not in (None, '') and M.get(pole) not in (None, '') and str(d[pole]) != str(M[pole]):
@@ -474,7 +474,7 @@ def zagruzit(ref):
                     % (_put(pv), ref))
     if not os.path.isfile(pv):
         raise Otkaz(10, 'NOVARIANTS', 'ТВОЯ РАБОТА: таблицы вариантов нет (%s). Заполни её по таблице человека — '
-                                      'форма в договоре variant-manifest и в навыке.' % _put(pv))
+                                      'форма — в навыке (полная — variant-manifest набора).' % _put(pv))
     V, osh = zagruzit_varianty(pv, M)
     oshibki += osh
     if V is not None:

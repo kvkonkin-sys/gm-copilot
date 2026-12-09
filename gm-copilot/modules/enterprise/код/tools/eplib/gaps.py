@@ -61,7 +61,7 @@ READERS = OrderedDict([
                       [(SALES, '«браться или нет» — без проверки возможностей, так и сказано')])),
 ])
 SHORT = 6                         # строк пробелов в коротком ответе входа; остальное — в полной карте
-STATE_WORDS = {'placeholder': 'заглушка', 'expired': 'истекла', 'undated': 'без даты', 'nosource': 'без источника',
+STATE_WORDS = {'placeholder': 'условная', 'expired': 'истекла', 'undated': 'без даты', 'nosource': 'без источника',
                'future': 'дата позже сегодняшней, ещё не действует'}
 
 
@@ -133,9 +133,10 @@ def compute(pr, day=None):
         elif kind != 'downtime' and (m['rates'].get(kind) or {}).get('value') is not None:
             fb = 'настройки продаж'
         if st == 'placeholder':
-            out.append({'id': 'rate.%s' % kind, 'what': '%s — заглушка' % READERS['rate.%s' % kind][0],
-                        'readers': [(r, 'считает с пометкой «заглушка»') for r, _ in READERS['rate.%s' % kind][1]],
-                        'state': 'заглушка', 'fallback': None})
+            out.append({'id': 'rate.%s' % kind, 'what': '%s — условное значение, не подтверждено' % READERS['rate.%s' % kind][0],
+                        'readers': [(r, 'считает и помечает число как условное')
+                                    for r, _ in READERS['rate.%s' % kind][1]],
+                        'state': 'условная', 'fallback': None})
             continue
         gap('rate.%s' % kind, state=STATE_WORDS.get(st, 'нет'), fallback=fb,
             what=READERS['rate.%s' % kind][0] + ('' if st == 'missing' else ' — %s' % STATE_WORDS[st]))
@@ -153,8 +154,8 @@ def compute(pr, day=None):
     st = rate_state(mg, day, pr)
     if st != 'ok':
         if st == 'placeholder':
-            out.append({'id': 'margin.value', 'what': 'процент прибыли — заглушка',
-                        'readers': [(SALES, 'считает с пометкой «заглушка»')], 'state': 'заглушка',
+            out.append({'id': 'margin.value', 'what': 'процент прибыли — условное значение, не подтверждено',
+                        'readers': [(SALES, 'считает и помечает число как условное')], 'state': 'условная',
                         'fallback': None})
         else:
             gap('margin.value', state=STATE_WORDS.get(st, 'нет'),
@@ -194,7 +195,7 @@ def text_full(pr, gaps, path, exists):
     fb = [g for g in gaps if g['fallback']]
     if fb:
         lines += ['## Нет в профиле, но модуль берёт из своего файла', '',
-                  'Навыки не ограничены; перенести в профиль — команда scan предложит, вы подтвердите.', '']
+                  'Навыки не ограничены. Перенести их в профиль программа предложит при следующем просмотре выгрузок — вы подтвердите.', '']
         lines += ['- %s — из файла «%s»' % (g['what'], g['fallback']) for g in fb]
         lines.append('')
     w = waiting(pr)

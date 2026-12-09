@@ -46,5 +46,5 @@ description: Финансовые сигналы для финансового �
 
 Команды `cfo.py`: `go signals-plan-fact`, `go signals-production [с=…] [по=…]`, `go signals-other`, `answer <вид> <вопрос> words=@otvet`, `reset <вид>`. `fincalc.py` — та же строка с `tools/fincalc.py`: `calc База-знаний-продукта/_Моды/co-cfo/вход/<имя>.json` (размер), `confirm <файл.json> words=@otvet`.
 
-Деградации (нет плана, записей, страницы, обращений) — в справочнике.
+Пробелы (нет плана, записей, страницы, обращений) — в справочнике.
 

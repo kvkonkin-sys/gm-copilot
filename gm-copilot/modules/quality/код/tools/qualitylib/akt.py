@@ -222,13 +222,13 @@ def new(argv):
                      ('production_wo', 'заказ на производство'), ('operation', 'операция')):
         if not zapis[k]:
             zametki.append('Нет поля «%s» (%s): %s' % (k, slovo, {
-                'lot_number': 'группировка по партии и флаг поставщика по партии не посчитаются, круг расширится.',
+                'lot_number': 'группировка по партии и отметка «вина поставщика» по партии не посчитаются, круг расширится.',
             }.get(k, 'работаю без него.')))
     p = put_akta(ref)
     sbrosheno = ''
     if os.path.isfile(p):
         if not popravka:
-            raise o.vhod('акт %s уже заведён. Где он стоит — %s. Поправить находку — тот же файл с флагом: %s.' % (
+            raise o.vhod('акт %s уже заведён. Где он стоит — %s. Поправить находку — тот же файл ещё раз, как поправка: %s.' % (
                 ref, o.kom('status', ref), o.kom('ncr new', argv[0], '--popravka')))
         star = o.chitat_json(p, 'акт')
         star.update(zapis)
@@ -1030,7 +1030,7 @@ def srok_proshyol(akt, srok):
 
 
 def kolichestvo_zakazchiku(akt, u):
-    """Строка «Количество» наружного уведомления. Непроверенное место — «не проверено», никогда не ноль."""
+    """Строка «Количество» уведомления заказчику. Непроверенное место — «не проверено», никогда не ноль."""
     ed = akt['uom']
     chasti = []
     for mesta, slova in ((('at_customer', 'installed_at_customer'), 'у вас'), (('in_transit',), 'в пути к вам')):
@@ -1171,7 +1171,7 @@ def vypustit_dokumenty(akt, uved, kontekst):
         doc = V.uvedomlenie(akt, zak, uslovnoe, n)
         nahodki = V.proverit_naruzhu(doc, 'Уведомление по акту %s для %s' % (akt['ncr_ref'], zak), kontekst)
         if nahodki:
-            raise o.Otkaz(14, 'FAILURE', 'Сбой: уведомление для «%s» в новом виде не прошло наружную проверку: %s' % (
+            raise o.Otkaz(14, 'FAILURE', 'Сбой: уведомление для «%s» в новом виде не прошло проверку перед отправкой: %s' % (
                 zak, '; '.join(nahodki)))
         out.append(V.slovami(*V.vypustit(doc, 'Уведомление %s-%d%s' % (akt['ncr_ref'], n, ' условное' if uslovnoe else ''),
                                          ('html', 'pdf', 'docx')),
@@ -1199,7 +1199,7 @@ def write(argv):
         tekst = uvedomlenie(akt, zak, uslovnoe)
         _, nahodki = naruzhu.proverit(tekst, kontekst)
         if nahodki:
-            raise o.Otkaz(14, 'FAILURE', 'Сбой: уведомление для «%s» не прошло наружную проверку: %s' % (
+            raise o.Otkaz(14, 'FAILURE', 'Сбой: уведомление для «%s» не прошло проверку перед отправкой: %s' % (
                 zak, '; '.join(nahodki)))
         n = len(uved) + 1
         p = os.path.join(papka, 'уведомление-%d.md' % n)

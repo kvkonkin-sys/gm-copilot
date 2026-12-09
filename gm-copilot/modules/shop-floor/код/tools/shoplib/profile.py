@@ -24,7 +24,7 @@ NIGHT = {'start': 'start', 'начала': 'start', 'начало': 'start', 'к
          'end': 'end', 'окончания': 'end', 'окончание': 'end', 'конца': 'end', 'к суткам окончания': 'end'}
 NIGHT_TEXT = {'start': 'ночная смена — к суткам начала', 'end': 'ночная смена — к суткам окончания'}
 RATE_KINDS = {'confirmed': 'confirmed', 'подтверждена': 'confirmed', 'placeholder': 'placeholder',
-              'заглушка': 'placeholder'}
+              'условная': 'placeholder', 'заглушка': 'placeholder'}
 DEFAULT_PPR =['ППР', 'ПЛАНОВЫЙ РЕМОНТ', 'ТО']
 DEFAULT_UNCODED = ['прочее', 'прочие', 'другое', 'другое (указать)', 'без причины', 'other', '-', '—']
 CLOCK_ROLES = ('downtime', 'output', 'maintenance', 'ncrs')
@@ -51,7 +51,7 @@ def uses_enterprise(pr):
 
 
 def _rate_from_enterprise(r):
-    """Ставка простоя общего профиля → запись ставки цеха (руб/ч, дата, срок в днях, источник, заглушка или нет)."""
+    """Ставка простоя общего профиля → запись ставки цеха (руб/ч, дата, срок в днях, источник, условная или нет)."""
     out = {'rub_per_hour': r['value'], 'source': r.get('source'), 'confirmed_by': r.get('by'),
            'kind': 'confirmed' if r.get('state') == 'confirmed' and imya(r.get('by')) else 'placeholder'}
     d = parse_date(r.get('date') or '')
@@ -286,7 +286,7 @@ def apply_set(pr, kv):
         if 'rate_kind' in kv:
             want = RATE_KINDS.get(kv['rate_kind'].strip().lower())
             if not want:
-                raise Refusal(10, 'RATE', work('rate_kind — confirmed (подтверждена) или placeholder (заглушка).'))
+                raise Refusal(10, 'RATE', work('rate_kind — confirmed (подтверждена) или placeholder (условная).'))
         if 'rate_days' in kv:
             v = parse_num(kv['rate_days'])
             if v is None or v <= 0:
@@ -294,7 +294,7 @@ def apply_set(pr, kv):
             r['valid_days'] = int(v)
         if 'rate_by' in kv and imya(kv['rate_by']):
             r['confirmed_by'] = kv['rate_by']
-        # подтверждена — только с именем того, кто подтвердил; без имени — заглушка (вопрос об имени задаёт shop.py)
+        # подтверждена — только с именем того, кто подтвердил; без имени — условная (вопрос об имени задаёт shop.py)
         if not imya(r.get('confirmed_by')):
             r.pop('confirmed_by', None)
             r['kind'] = 'placeholder'
@@ -306,7 +306,7 @@ def apply_set(pr, kv):
         pr['downtime_rate'] = r
         changed.append('ставка простоя: дата %s, источник %s, %s' % (
             r.get('date') or 'не указана', r.get('source') or 'не указан',
-            'заглушка' if r['kind'] == 'placeholder' else 'подтверждена (%s)' % r['confirmed_by']))
+            'условная, не подтверждена' if r['kind'] == 'placeholder' else 'подтверждена (%s)' % r['confirmed_by']))
     for k, field in (('ppr_codes', 'ppr_codes'), ('uncoded_codes', 'uncoded_codes')):
         if k in kv:
             pr[field] = [x.strip() for x in kv[k].split(',') if x.strip()]
@@ -321,7 +321,7 @@ def apply_set(pr, kv):
 
 def rate_name_question(pr, kv):
     """После «profile set» со ставкой: человек хотел подтвердить ставку, а имени нет или это не имя — вопрос об имени
-    (ставка уже записана заглушкой). None — спрашивать нечего."""
+    (ставка уже записана условной). None — спрашивать нечего."""
     r = pr.get('downtime_rate') or {}
     asked = 'rate_by' in kv or RATE_KINDS.get(str(kv.get('rate_kind') or '').strip().lower()) == 'confirmed'
     if not asked or r.get('kind') == 'confirmed':
@@ -379,9 +379,9 @@ def resolve_rate(pr, run_day):
         return None, 'expired', 'срок годности ставки простоя истёк (действовала %d дн.)' % days
     src = r.get('source') or 'источник не указан'
     if r.get('kind') == 'placeholder':
-        return v, 'placeholder', 'ставка простоя — заглушка (%s)' % src
+        return v, 'placeholder', 'ставка простоя условная, не подтверждена (%s)' % src
     if not imya(r.get('confirmed_by')):
-        return v, 'placeholder', 'ставка простоя — заглушка: кто подтвердил, не названо (%s)' % src
+        return v, 'placeholder', 'ставка простоя условная: кто подтвердил, не названо (%s)' % src
     return v, 'confirmed', 'ставка простоя подтверждена (%s%s)' % (
         src, ', ' + r['confirmed_by'] if r.get('confirmed_by') else '')
 
@@ -410,7 +410,7 @@ def summary(pr):
     if r:
         lines.append('Ставка простоя: есть; дата %s; срок годности %s дн.; источник %s; %s' % (
             r.get('date') or 'НЕ УКАЗАНА', r.get('valid_days', RATE_DAYS), r.get('source') or 'не указан',
-            'заглушка' if r.get('kind') == 'placeholder' else 'подтверждена'))
+            'условная, не подтверждена' if r.get('kind') == 'placeholder' else 'подтверждена'))
     else:
         lines.append('Ставка простоя: нет — простой в рублях не оценивается.')
     lines.append('Коды плановых остановок (ППР): %s' % ', '.join(pr.get('ppr_codes') or []))

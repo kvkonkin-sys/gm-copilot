@@ -21,7 +21,7 @@ AKT = {'blocked': 'нет требования', 'awaiting_approval': 'ждёт 
 BRATSYA = {'draft': 'браться ли — не решено', 'confirmed': 'берёмся', 'declined': 'не берёмся'}
 VYBOR = {'award': 'выбран поставщик', 'split_award': 'выбраны поставщики', 'no_award': 'никого не выбрали',
          'rebid': 'решено запросить заново'}
-POVOD = {'direct': 'напрямую', 'quote': 'для КП', 'supplier_caused_flag': 'по флагу «вина поставщика»'}
+POVOD = {'direct': 'напрямую', 'quote': 'для КП', 'supplier_caused_flag': 'по отметке «вина поставщика»'}
 ISKLYUCHENIE = {'machine_down': 'станок стоит', 'late_order': 'опаздывает заказ', 'quality_hold': 'удержание по качеству'}
 POTERI = {'ostanovki': 'остановки', 'medlennaya': 'медленную работу', 'brak': 'брак'}
 
@@ -187,7 +187,7 @@ def svezhest(m):
         if s['key'] == 'profile' and s['state'] != 'empty':
             continue
         if s['state'] == 'empty':
-            klyuch, vid = ('empty', 'записей нет' if not s['not_taken'] else 'всё найденное не взято'), 'net'
+            klyuch, vid = ('empty', 'записей нет' if not s['not_taken'] else 'ничего из найденного не учтено'), 'net'
         else:
             if not s['as_of']:
                 data = 'дата не принята' if any('позже сегодняшней' in str(x) for x in s.get('notes') or [])                     else 'без даты'
@@ -415,18 +415,18 @@ def istochniki(m):
     stroki = []
     for s in m['sources']:
         data = fmt_ts(s['as_of']) if s['as_of'] else ('настройки' if s['key'] == 'profile' and s['records'] else '—')
-        ne = ('не взято: %d' % s['not_taken']) if s['not_taken'] else ''
+        ne = ('не учтено: %d' % s['not_taken']) if s['not_taken'] else ''
         primech = '; '.join(x for x in ([('искали: ' + s['where']) if s['state'] == 'empty' and not s['not_taken'] else
                                          ('срок %d дн.' % s['srok_days'] if s.get('srok_days') else ''), ne] +
                                         list(s.get('notes') or [])) if x)
         sost = {'ok': 'на дату', 'stale': '▲ устарело', 'empty': '○ нет записей'}[s['state']]
         if s['state'] == 'empty' and s['not_taken']:
-            sost = '○ всё найденное не взято'
+            sost = '○ ничего из найденного не учтено'
         stroki.append([s['name'], sost, data, str(s['records']), primech or '—'])
     bloki = [('h', 3, 'Источники'), ('table', {'shapka': ['Источник', 'Состояние', 'На дату', 'Записей', 'Заметки'],
                                                 'stroki': stroki, 'chislovye': [3]})]
     if m['not_taken']:
-        bloki += [('h', 3, 'Не взято'), ('ul', ['%s: %s (%s)' % (x['source'], x['why'], x['file'].rsplit('/', 1)[-1])
+        bloki += [('h', 3, 'Не учтено'), ('ul', ['%s: %s (%s)' % (x['source'], x['why'], x['file'].rsplit('/', 1)[-1])
                                                for x in m['not_taken']])]
     return bloki
 
@@ -448,7 +448,7 @@ def dokument(m):
                                   OF.bloki_html(svyazi(m) + istochniki(m)))))
     podval = 'Страница только читает данные: в 1С, MES и другие системы ничего не записано. Чего нет — «нет данных», а не ноль.'
     if m['not_taken']:
-        podval += ' Записи с датой из будущего и испорченные не взяты — они внизу, в «Не взято».'
+        podval += ' Записи с датой из будущего и испорченные не учтены — они внизу, в «Не учтено».'
     built = fmt_ts(m['built_at'])
     return {'tip': 'otchet', 'albom': True, 'shirina': 1240,
             'kolontitul': 'Предприятие сегодня · %s' % built,
@@ -517,5 +517,5 @@ def kratko(m):
     if pusto:
         L.append('Нет записей: %s.' % ', '.join(pusto))
     if m['not_taken']:
-        L.append('Не взято записей: %d — причины на странице.' % len(m['not_taken']))
+        L.append('Не учтено записей: %d — причины на странице.' % len(m['not_taken']))
     return '\n'.join(L)

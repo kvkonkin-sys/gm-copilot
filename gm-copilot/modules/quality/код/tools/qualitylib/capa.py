@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Разбор причин и 8D по акту: шкала времени с проверкой часов, контрольная карта и правила Нельсона, группировка
-отказов против доли выпуска, связь с ремонтом, форма кандидатов, 8D (D6 и D8 — пустые формы), флаг «вина
+отказов против доли выпуска, связь с ремонтом, форма кандидатов, 8D (D6 и D8 — пустые формы), отметка «вина
 поставщика», пакет для заказчика — разницей с журналом отказов.
 
 Считает код; модель пишет только цепочки причин (kandidaty.md) и предложения действий — код проверяет их форму.
@@ -794,11 +794,11 @@ def d8(argv):
     t.append('Скажи человеку: «%s».' % vyp)
     t.append('Деньги брака для Co-CFO: %s — %s.' % (eff['put'], eff['slova']))
     if lider[0].get('material') and len(lider) == 1:
-        t.append('\nПервый кандидат — материал поставщика, ничьей нет: подними флаг. Образец: %s. Затем: %s.' % (
+        t.append('\nПервый кандидат — материал поставщика, ничьей нет: поставь отметку «вина поставщика». Образец: %s. Затем: %s.' % (
             o.kom('example flag'), o.kom('capa flag', ref, '<файл.json>')))
     else:
         if any(k.get('material') for k in lider):
-            t.append('Материал поставщика — в ничьей за первое место: флаг не поднимается, пока самая дешёвая '
+            t.append('Материал поставщика — в ничьей за первое место: отметка «вина поставщика» не ставится, пока самая дешёвая '
                      'проверка не разведёт кандидатов.')
         else:
             mat = [k for k in kand if k.get('material')]
@@ -971,11 +971,11 @@ def flag(argv):
     kand = c['candidates']['list']
     lider = [k for k in kand if k['rank'] == kand[0]['rank']]
     if len(lider) > 1:
-        raise o.vhod('первое место — ничья (%s): флаг не поднимается. Сначала самая дешёвая проверка: %s.' % (
+        raise o.vhod('первое место — ничья (%s): отметка «вина поставщика» не ставится. Сначала самая дешёвая проверка: %s.' % (
             ', '.join('кандидат %d' % k['n'] for k in lider), c['candidates']['cheapest']))
     if not lider[0].get('material'):
-        raise o.vhod('первый кандидат — не материал поставщика («Материал поставщика: нет»): флаг не поднимается.')
-    d = o.chitat_vhod(argv[1], 'файл флага')
+        raise o.vhod('первый кандидат — не материал поставщика («Материал поставщика: нет»): отметка «вина поставщика» не ставится.')
+    d = o.chitat_vhod(argv[1], 'файл отметки «вина поставщика»')
     if d.get('determination') not in ('supplier_caused', 'supplier_contributing', 'not_supplier_caused'):
         raise o.vhod('determination — supplier_caused, supplier_contributing или not_supplier_caused.')
     if d.get('confidence') not in ('high', 'medium', 'low'):
@@ -1032,9 +1032,9 @@ def flag(argv):
     akt['chain'].update({'paused_at_step': 6, 'waiting_on': vorota.IMENA['flag']})
     A.sohranit(akt)
     return 0, 'OK', o.rabota(
-        'Флаг «вина поставщика» поднят черновиком: %s. Скажи человеку одной строкой: «Время определения вины — '
+        'Отметка «вина поставщика» поставлена черновиком: %s. Скажи человеку одной строкой: «Время определения вины — '
         'средняя из трёх отметок (выход к заказчику → определение → запрос поставщикам), задним числом не '
-        'восстанавливается». Покажи человеку флаг: определение, конкурентов, доводы за и против. Когда прочитал — %s: '
+        'восстанавливается». Покажи человеку отметку: определение, конкурентов, доводы за и против. Когда прочитал — %s: '
         'программа спросит подтверждение владельца по одному пункту.' % (c['flag_file'], o.kom('next', ref)))
 
 
@@ -1144,7 +1144,7 @@ def vypustit_paket(akt, c):
     doc = V.vosem_d(akt, c, chisto=chisto, paket=paket, vnutr=False, adresat=pak['customer'])
     nahodki = V.proverit_naruzhu(doc, 'Пакет 8D по акту %s для %s' % (akt['ncr_ref'], pak['customer']), kont)
     if nahodki:
-        raise o.vhod('пакет 8D в новом виде не прошёл наружную проверку: ' + '; '.join(nahodki))
+        raise o.vhod('пакет 8D в новом виде не прошёл проверку перед отправкой: ' + '; '.join(nahodki))
     return V.slovami(*V.vypustit(doc, '8D %s для заказчика' % akt['ncr_ref'], ('html', 'pdf', 'docx')),
                      chto='пакет 8D для заказчика')
 
@@ -1192,7 +1192,7 @@ def redact(argv):
     tekst = '\n'.join(t)
     _, nahodki = naruzhu.proverit(tekst, dict(kont, zakazchiki=kont['zakazchiki']))
     if nahodki:
-        raise o.vhod('пакет не прошёл наружную проверку:\n' + '\n'.join('- ' + n for n in nahodki) +
+        raise o.vhod('пакет не прошёл проверку перед отправкой:\n' + '\n'.join('- ' + n for n in nahodki) +
                      '\nПроверь просьбы и записи 8D; убрать повтор нельзя.')
     put_p = os.path.join(papka, 'пакет-заказчику.md')
     o.pisat_tekst(put_p, tekst)

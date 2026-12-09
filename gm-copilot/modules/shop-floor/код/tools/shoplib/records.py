@@ -37,9 +37,9 @@ def validate_day(rec):
     extra = sorted(set(rec) - set(DAY_FIELDS))
     missing = [k for k in DAY_FIELDS if k not in rec]
     if extra:
-        errs.append('поля не из договора: %s' % ', '.join(extra))
+        errs.append('поля не из формы записи: %s' % ', '.join(extra))
     if missing:
-        errs.append('нет полей договора: %s' % ', '.join(missing))
+        errs.append('нет полей формы записи: %s' % ', '.join(missing))
     for k in DAY_REQUIRED:
         if k in rec and rec[k] is None:
             errs.append('обязательное поле пусто: %s' % k)
@@ -50,19 +50,19 @@ def validate_day(rec):
     if rec.get('data_complete') is False and not rec.get('gaps'):
         errs.append('сутки неполные, а пробелы не названы')
     if rec.get('rate_source') not in RATE_SOURCES:
-        errs.append('rate_source не из договора: %s' % rec.get('rate_source'))
+        errs.append('rate_source не по форме записи: %s' % rec.get('rate_source'))
     if (rec.get('loss_rub') or {}).get('currency') != 'RUB':
         errs.append('валюта потерь — не RUB')
     if rec.get('contract') != 'pulse-day-record':
-        errs.append('имя договора не pulse-day-record: %s' % rec.get('contract'))
+        errs.append('форма записи не pulse-day-record: %s' % rec.get('contract'))
     basis = rec.get('loss_basis') or {}
     if (basis.get('scrap') or {}).get('state') not in SCRAP_BASES:
-        errs.append('основа рублей брака не из договора: %s' % (basis.get('scrap') or {}).get('state'))
+        errs.append('основа рублей брака не по форме записи: %s' % (basis.get('scrap') or {}).get('state'))
     if (basis.get('downtime') or {}).get('state') != rec.get('rate_source'):
         errs.append('основа рублей простоя не равна rate_source')
     for x in rec.get('unpriced') or []:
         if not isinstance(x, dict) or x.get('kind') not in LOSS_KINDS or not x.get('item') or not x.get('why'):
-            errs.append('пункт «не оценено» не по договору: %s' % (x,))
+            errs.append('пункт «не оценено» не по форме записи: %s' % (x,))
     for k in LOSS_KINDS:
         if (rec.get('loss_rub') or {}).get(k) is None and not any(
                 isinstance(x, dict) and x.get('kind') == k for x in rec.get('unpriced') or []):
@@ -71,7 +71,7 @@ def validate_day(rec):
         errs.append('OEE без одной из составляющих')
     for x in rec.get('exceptions') or []:
         if x.get('kind') not in EXCEPTION_KINDS:
-            errs.append('вид исключения не из договора: %s' % x.get('kind'))
+            errs.append('вид исключения не по форме записи: %s' % x.get('kind'))
     for k in ('planned_qty', 'actual_qty'):
         v = rec.get(k)
         if v is not None and not all(isinstance(q, (int, float)) for q in v.values()):

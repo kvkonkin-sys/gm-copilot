@@ -101,15 +101,15 @@ def shagi(m, now, today):
         akt = 'Акт %s (%s)' % (a['ncr_ref'], a['part'])
         kto = ', '.join(a.get('customers') or []) or 'заказчик в записи не назван'
         if a['status'] in ('blocked', 'awaiting_approval'):
-            out.append(_shag('ncr', '%s: %s.' % (akt, 'требование не найдено — акт не дописан' if a['status'] ==
-                                                 'blocked' else 'акт ждёт подтверждения'),
+            out.append(_shag('ncr', '%s: %s.' % (akt, 'не найдено, какое требование нарушено, — акт не дописан' if
+                                                 a['status'] == 'blocked' else 'акт ждёт подтверждения'),
                              'акт %s: дописать и подтвердить' % a['ncr_ref'], 'quality'))
         if a.get('notified'):
             pass        # уведомление отправлено — по словам человека в записи акта; шаг закрыт
         elif a.get('escape_clock_unknown'):
-            tekst = ('%s: окно уведомления заказчика (%s) неизвестно — в договоре не нашлось. Где записаны условия '
+            tekst = ('%s: срок уведомления заказчика (%s) неизвестен — в договоре его нет. Где записаны условия '
                      'с заказчиком?' % (akt, kto))
-            out.append(_shag('ncr', tekst, 'акт %s: окно уведомления' % a['ncr_ref'], 'quality', None, False, True))
+            out.append(_shag('ncr', tekst, 'акт %s: срок уведомления неизвестен' % a['ncr_ref'], 'quality', None, False, True))
         elif a.get('escape_clock'):
             pr, sk, dop = _sdvig(a['escape_clock'], now, today)
             tekst = '%s: срок уведомления заказчика (%s) — %s.' % (akt, kto, _srok_slovami(a['escape_clock'], pr, dop))
@@ -156,7 +156,7 @@ def shagi(m, now, today):
                 out.append(_shag('quote', tekst, 'КП %s: заказ получен?' % s['ref'], 'sales', None, False,
                                  dn >= KP_DNI))
         elif o and s.get('in_finance') is not True:
-            tekst = 'Заказ по КП %s (%s) получен%s — в деньгах производства у финансов его нет%s.' % (
+            tekst = 'Заказ по КП %s (%s) получен%s, а у финансов в деньгах производства его нет%s.' % (
                 s['ref'], kto, (' ' + _kogda(None, o.get('at'))) if o.get('at') else '',
                 '' if fin else ': деньги производства ещё не собирали')
             out.append(_shag('cfo', tekst, 'собрать деньги производства: заказ по КП %s' % s['ref'], 'co-cfo'))
@@ -204,7 +204,7 @@ def shagi(m, now, today):
         for x in d.get('exceptions') or []:
             if x.get('kind') == 'machine_down' and x.get('ref') and (d['site'], x['ref']) not in razobrany:
                 razobrany.add((d['site'], x['ref']))
-                tekst = 'Станок %s стоял в сутках %s («%s») — разбора поломки нет.' % (
+                tekst = 'Станок %s стоял %s («%s»), а разбора поломки нет.' % (
                     x['ref'], _kogda(None, d['day']), d['site'])
                 out.append(_shag('breakdown', tekst, 'станок %s: разобрать поломку' % x['ref'], 'breakdown'))
     # цех: сутки не записаны или записаны неполными
@@ -216,8 +216,8 @@ def shagi(m, now, today):
         'scrap_in_money', 'quote_in_money', 'days_in_money') and l['source'] not in akty_bez_deneg and
         not any(l['source'] == z or l['source'].startswith(z + ',') for z in zakazy)]
     if ne_vidit:
-        tekst = ('Деньги производства у финансов не видят: %s.' % '; '.join(ne_vidit)) if fin else (
-            'Деньги производства ещё не собирали — у финансов нет: %s.' % '; '.join(ne_vidit))
+        tekst = ('Этих денег производства финансы ещё не видят: %s.' % '; '.join(ne_vidit)) if fin else (
+            'Деньги производства ещё не собирали, у финансов их нет: %s.' % '; '.join(ne_vidit))
         out.append(_shag('cfo', tekst, 'собрать деньги производства', 'co-cfo'))
     return out
 
@@ -249,8 +249,8 @@ def _sutki(m, today):
     for d in m.get('shop') or []:
         if not d.get('complete') and d['day'] == posl.get(d['site']):
             chego = '; '.join(d.get('gaps') or []) or 'чего не хватает, не записано'
-            tekst = 'Сутки %s («%s») записаны неполными: %s.' % (_kogda(None, d['day']), d['site'], chego)
-            out.append(_shag('shop', tekst, 'утренний отчёт цеха: дополнить сутки %s' % _kogda(None, d['day']),
+            tekst = 'Сутки %s («%s») записаны не полностью: %s.' % (_kogda(None, d['day']), d['site'], chego)
+            out.append(_shag('shop', tekst, 'утренний отчёт цеха: дописать сутки %s' % _kogda(None, d['day']),
                              'shop-floor'))
     return out
 

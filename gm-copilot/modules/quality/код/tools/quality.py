@@ -19,14 +19,14 @@
     quality.py capa maint <акт> <ремонты|нет> [--window-days 7]
     quality.py capa candidates <акт> <kandidaty.md>    форма цепочек причин
     quality.py capa 8d <акт> <файл.json>               8D: D1–D5 и D7; D6 и D8 — пустые формы
-    quality.py capa flag <акт> <файл.json>             флаг «вина поставщика»
+    quality.py capa flag <акт> <файл.json>             отметка «вина поставщика»
     quality.py capa redact <акт> [<просьбы.json>]      пакет для заказчика разницей; затем точка 2
 Ход:
     quality.py next <акт>                              что дальше; открывает точку подтверждения
     quality.py status [<акт>]                          где стоит цепочка: шаг и точка
     quality.py answer <акт> otvet=@otvet               ответ человека на вопрос программы — его словами, файлом
                                                        .backlog/vvod/otvet.txt (через оболочку слова не идут)
-    quality.py check <файл> [<акт>]                    наружный документ: деньги, чужие заказчики, люди, поставщик
+    quality.py check <файл> [<акт>]                    документ для заказчика: деньги, чужие заказчики, люди, поставщик
     quality.py example <вид>                           образец входа: new, requirement, requirement-not-found, scope,
                                                        locate, escape, timeline, candidates, 8d, flag, redact
     quality.py register                                собрать РЕЕСТР.md заново

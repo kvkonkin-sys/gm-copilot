@@ -3,7 +3,7 @@
 ставок, профиль словами.
 
 Что держит код: пояс, начало суток и правило ночной смены по умолчанию не берутся; имя системы называет человек;
-ставка без даты или источника не используется, без имени подтверждающего — заглушка; каждое изменение — строкой
+ставка без даты или источника не используется, без имени подтверждающего — условная; каждое изменение — строкой
 «было → стало, кто, когда» в истории рядом с профилем.
 """
 import datetime
@@ -42,8 +42,8 @@ VOCAB = OrderedDict([('production_order', 'заказ на производст�
 RATES = OrderedDict([('downtime', 'стоимость часа простоя'), ('labor', 'ставка труда'), ('overhead', 'накладные'),
                      ('vat', 'НДС')])
 RATE_STATES = {'confirmed': 'confirmed', 'подтверждена': 'confirmed', 'подтверждено': 'confirmed', 'да': 'confirmed',
-               'placeholder': 'placeholder', 'заглушка': 'placeholder', 'expired': 'expired', 'снята': 'expired',
-               'истекла': 'expired'}
+               'placeholder': 'placeholder', 'условная': 'placeholder', 'условное': 'placeholder',
+               'заглушка': 'placeholder', 'expired': 'expired', 'снята': 'expired', 'истекла': 'expired'}
 NIGHT = {'start': 'start', 'начала': 'start', 'начало': 'start', 'к суткам начала': 'start', 'старта': 'start',
          'end': 'end', 'окончания': 'end', 'окончание': 'end', 'конца': 'end', 'к суткам окончания': 'end'}
 NIGHT_TEXT = {'start': 'ночная смена — к суткам начала', 'end': 'ночная смена — к суткам окончания'}
@@ -152,7 +152,7 @@ def rate_state(r, day=None, pr=None):
     return 'ok'
 
 
-RATE_STATE_TEXT = {'ok': 'подтверждена', 'placeholder': 'заглушка', 'expired': 'истекла', 'undated': 'без даты',
+RATE_STATE_TEXT = {'ok': 'подтверждена', 'placeholder': 'условная, не подтверждена', 'expired': 'истекла', 'undated': 'без даты',
                    'nosource': 'без источника', 'missing': 'нет',
                    'future': 'дата позже сегодняшней — ещё не действует, не используется'}
 
@@ -449,7 +449,7 @@ def _set_rate(pr, s, parts, v, by):
         s.put(path, r, '%s: %s %s, на %s, %s' % (title, num_out(r['value']), r.get('unit') or '',
                                                 parse_date(r['date']).strftime('%d.%m.%Y'),
                                                 'подтверждена (%s)' % r['by'] if was_state == 'confirmed'
-                                                else 'заглушка: не назван, кто подтверждает'))
+                                                else 'условная: не назван, кто подтверждает'))
         return
     field = parts[2]
     if is_no(v):    # «не знаю» на любое поле ставки — записано, вопрос не повторяется (а не отказ по кругу)
@@ -475,7 +475,7 @@ def _set_rate(pr, s, parts, v, by):
     elif field == 'state':
         st = RATE_STATES.get(v.strip().lower())
         if not st:
-            raise Refusal(10, 'STATE', work('Состояние ставки — confirmed (подтверждена), placeholder (заглушка) или '
+            raise Refusal(10, 'STATE', work('Состояние ставки — confirmed (подтверждена), placeholder (условная) или '
                                             'expired (снята).'))
         if st == 'confirmed':
             if not by:
@@ -538,7 +538,7 @@ def _set_margin(pr, s, parts, v, by):
             m.pop(f, None)
         _rate_defaults(m, by, v, pr)
         words = 'прибыль по умолчанию: %s %%, %s' % (m['value'], 'подтверждено (%s)' % m['by']
-                                                     if m['state'] == 'confirmed' else 'заглушка')
+                                                     if m['state'] == 'confirmed' else 'условное, не подтверждено')
     elif field in ('date', 'until'):
         d = parse_date(v)
         if not d:

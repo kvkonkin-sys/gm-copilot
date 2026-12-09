@@ -3,8 +3,8 @@
 разбор ответов в одну форму, сравнение по разрывам и запись выбора закупщика. Только стандартная библиотека, в сеть
 не ходит, писем не отправляет.
 
-    python supply.py new <номер> [flag=<файл флага>]    папка события и заготовка zapros.json; с флагом «вина
-                                                        поставщика» — запрос на другого поставщика (флаг подтверждён)
+    python supply.py new <номер> [flag=<файл отметки>]  папка события и заготовка zapros.json; с отметкой «вина
+                                                        поставщика» — запрос на другого поставщика (отметка подтверждена)
     python supply.py package <номер>                    стопы (ревизия, гриф), спрос, пропуски, кандидаты, пакет
     python supply.py release <номер> otvet=@otvet name=@kto       выпуск пакета закупщиком: голое «да» и имя
     python supply.py draft <номер>                      черновик письма каждому поставщику (отправляет человек)
@@ -675,22 +675,22 @@ def vorota_flaga(f):
     чего передача неполна (ревизия, ИНН, доводы против, конкурирующие причины). → текст стопа или None."""
     ref = _ref_flaga(f)
     if f.get('approval_state') != 'approved':
-        return ('Флаг «вина поставщика» %s не подтверждён (состояние: %s). Подтверждает владелец флага в модуле '
+        return ('Отметка «вина поставщика» %s не подтверждена (состояние: %s). Подтверждает владелец отметки в модуле '
                 'качества — тот, кто ведёт акт %s, с именем. Пока он не подтвердит, запрос поставщикам не готовлю: '
-                'это вывод с последствиями, решает владелец флага.'
+                'это вывод с последствиями, решает владелец отметки.'
                 % (ref, f.get('approval_state') or 'не указано', ref or 'о несоответствии'))
     kto = str(f.get('approved_by') or '').strip()
     if not imya_cheloveka(kto) or not str(f.get('approved_at') or '').strip():
-        return ('Флаг «вина поставщика» %s подтверждён без имени или без времени (кто: «%s»). Действовать по нему '
-                'нельзя: подтверждение владельца — с именем. Пусть владелец подтвердит флаг заново в модуле качества '
+        return ('Отметка «вина поставщика» %s подтверждена без имени или без времени (кто: «%s»). Действовать по ней '
+                'нельзя: подтверждение владельца — с именем. Пусть владелец подтвердит отметку заново в модуле качества '
                 'и назовёт себя.' % (ref, kto or 'не указано'))
     if not str(f.get('part_revision') or '').strip():
-        return 'Во флаге «вина поставщика» нет ревизии детали — сверить ревизию нечем, пакет не собираю.'
+        return 'В отметке «вина поставщика» нет ревизии детали — сверить ревизию нечем, пакет не собираю.'
     if not re.match(r'^\d{10}(\d{2})?$', str(f.get('supplier_inn') or '').strip()):
-        return 'Во флаге «вина поставщика» %s нет ИНН поставщика — неясно, от кого уходим; пакет не собираю.' % ref
+        return 'В отметке «вина поставщика» %s нет ИНН поставщика — неясно, от кого уходим; пакет не собираю.' % ref
     if not isinstance(f.get('evidence_against'), list) or not isinstance(f.get('competing_candidates'), list):
-        return ('Во флаге «вина поставщика» %s нет поля доводов против или конкурирующих причин — разбор не соблюдал '
-                'своё правило: поставщика не обвиняют по половине картины. Пусть модуль качества поднимет флаг '
+        return ('В отметке «вина поставщика» %s нет поля доводов против или конкурирующих причин — разбор не соблюдал '
+                'своё правило: поставщика не обвиняют по половине картины. Пусть модуль качества поставит отметку '
                 'заново.' % ref)
     return None
 
@@ -708,19 +708,19 @@ def stop_flaga(Z, P=None):
         return stop, '', f
     ref = _ref_flaga(f)
     if f.get('site') and f['site'] != Z.get('site'):
-        return ('Флаг %s — площадки «%s», а запрос — площадки «%s». Флаг читается только против своей площадки.'
+        return ('Отметка %s — о площадке «%s», а запрос — о площадке «%s». Отметка действует только для своей площадки.'
                 % (ref, f['site'], Z.get('site'))), '', f
     part = Z.get('part') or {}
     if f.get('part_number') and _norm(f['part_number']) != _norm(part.get('number')):
-        return 'Флаг %s — о детали %s, а запрос — о детали %s. Это разные детали, пакет не собираю.' % (
+        return 'Отметка %s — о детали %s, а запрос — о детали %s. Это разные детали, пакет не собираю.' % (
             ref, f['part_number'], part.get('number')), '', f
     rev = (part.get('revision_drawing') or {}).get('value')
     if str(rev or '').strip() and not part.get('catalog_item') and _rev(rev) != _rev(f['part_revision']):
-        return ('Ревизия во флаге %s — «%s», а на чертеже запроса — «%s». Брак был на другой ревизии или чертёж не '
+        return ('Ревизия в отметке %s — «%s», а на чертеже запроса — «%s». Брак был на другой ревизии или чертёж не '
                 'тот; решает владелец конструкторской документации.' % (ref, f['part_revision'], rev)), '', f
     if f.get('confidence') == 'low' or f.get('is_leading_candidate') is False:
         return None, 'пробный поиск другого поставщика, вина не установлена', f
-    return None, 'по флагу «вина поставщика» %s' % ref, f
+    return None, 'по отметке «вина поставщика» %s' % ref, f
 
 
 UVERENNOST = {'high': 'высокая', 'medium': 'средняя', 'low': 'низкая'}
@@ -744,20 +744,20 @@ def flag_stroki(Z, f):
     причины, партия, две отметки времени из трёх."""
     opr = {'supplier_caused': 'вина поставщика', 'supplier_contributing': 'поставщик — одна из причин',
            'not_supplier_caused': 'не вина поставщика'}.get(f.get('determination'), f.get('determination') or '—')
-    s = ['', '## Флаг «вина поставщика» (внутреннее)',
+    s = ['', '## Отметка «вина поставщика» (внутреннее)',
          'Акт %s%s: %s, уверенность %s%s; подтвердил %s, %s.' % (
              _ref_flaga(f), ', 8D %s' % f['capa_ref'] if f.get('capa_ref') else '', opr,
              UVERENNOST.get(f.get('confidence'), f.get('confidence') or 'не указана'),
              '' if f.get('is_leading_candidate') is not False else ', не первый кандидат', f['approved_by'],
              str(f['approved_at'])[:16].replace('T', ' ')),
-         'Поставщик из флага: %s, ИНН %s%s.' % (f.get('supplier_name') or '—', f['supplier_inn'],
+         'Поставщик из отметки: %s, ИНН %s%s.' % (f.get('supplier_name') or '—', f['supplier_inn'],
                                                  ', %s' % f['purchase_doc'] if f.get('purchase_doc') else '')]
     if f.get('lot_number'):
         s.append('Партия: %s%s.' % (f['lot_number'], ', под подозрением %s %s' % (den(f['qty_affected']), f.get('uom')
                                                                                   or '') if f.get('qty_affected')
                                     is not None else ''))
     else:
-        s.append('Партии во флаге нет — круг шире: под подозрением вся деталь от этого поставщика.')
+        s.append('Партии в отметке нет — круг шире: под подозрением вся деталь от этого поставщика.')
     s += ['Доводы за:'] + ['- %s' % x for x in f.get('evidence_for') or []]
     s += ['Доводы против:'] + (['- %s' % x for x in f['evidence_against']] or ['- доводов против не найдено'])
     s += ['Конкурирующие причины:'] + (['- %s' % x for x in f['competing_candidates']] or
@@ -772,7 +772,7 @@ def flag_stroki(Z, f):
     s.append('Время определения — средняя из трёх отметок (выход к заказчику → определение → запрос '
              'поставщикам), задним числом не восстанавливается.')
     if any(c.get('inn') == f['supplier_inn'] and c.get('invite', True) is not False for c in _kandidaty(Z)):
-        s.append('Поставщик из флага приглашён в этот запрос — это не другой поставщик; решение закупщика.')
+        s.append('Поставщик из отметки приглашён в этот запрос — это не другой поставщик; решение закупщика.')
     return s
 
 
@@ -1117,17 +1117,17 @@ def _zagotovka_po_flagu(ref, put):
              triggered_by={'kind': 'supplier_caused_flag', 'ref': _ref_flaga(f), 'flag_file': _put(put)})
     Z['part']['number'] = f.get('part_number') or ''
     Z['part']['name'] = f.get('part_number_verbatim') or ''
-    Z['incumbent'].update(inn=f['supplier_inn'], name=f.get('supplier_name') or '', source='флаг %s' % _ref_flaga(f))
+    Z['incumbent'].update(inn=f['supplier_inn'], name=f.get('supplier_name') or '', source='отметка «вина поставщика» %s' % _ref_flaga(f))
     Z['candidates'] = []
     return Z, f
 
 
 def k_new(args):
     if not 1 <= len(args) <= 2:
-        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `new <номер события> [flag=<файл флага>]`.')
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `new <номер события> [flag=<файл отметки>]`.')
     kv = _kv(args[1:])
     if args[1:] and not kv.get('flag'):
-        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `new <номер события> [flag=<файл флага>]`.')
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `new <номер события> [flag=<файл отметки>]`.')
     zag = _zagotovka_po_flagu(args[0], kv['flag']) if kv.get('flag') else None
     P = papka(args[0], sozdat=True)
     p = os.path.join(P, ZAPROS)
@@ -1137,9 +1137,9 @@ def k_new(args):
     if zag:
         Z, f = zag
         _zapisat_json(p, Z)
-        return ('ТВОЯ РАБОТА, человека не спрашивай: событие %s заведено по флагу «вина поставщика» %s (подтвердил '
-                '%s). Из флага взяты площадка, деталь %s и поставщик, от которого уходим, — %s. Дополни %s по словам '
-                'и файлам закупщика: ревизия из основной надписи чертежа и из 1С (во флаге — «%s», программа сверит), '
+        return ('ТВОЯ РАБОТА, человека не спрашивай: событие %s заведено по отметке «вина поставщика» %s (подтвердил '
+                '%s). Из отметки взяты площадка, деталь %s и поставщик, от которого уходим, — %s. Дополни %s по словам '
+                'и файлам закупщика: ревизия из основной надписи чертежа и из 1С (в отметке — «%s», программа сверит), '
                 'работа, гриф, количества, спрос, сроки, требования, условия, срок ответа, кандидаты с ИНН — другие '
                 'поставщики. Затем `package %s`.' % (
                     args[0], _ref_flaga(f), f['approved_by'], f.get('part_number'), f.get('supplier_name'), _put(p),

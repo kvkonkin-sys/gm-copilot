@@ -12,8 +12,8 @@
     python sales.py inputs <папка выгрузок | нет>       техпроцесс, факт, нормы, цены, загрузка, контрагенты
     python sales.py estimate <номер> line=<N>           оценка операций (из техпроцесса или с чертежа вручную)
     python sales.py hand-hours <номер> line=<N> op=<оп> tpz=<ч> tsht=<мин> refine=@kto2 by=@kto
-    python sales.py quote <номер>                       нормы времени, калькуляция, срок, КП и наружная проверка
-    python sales.py check <номер>                       наружная проверка текущего КП после правки
+    python sales.py quote <номер>                       нормы времени, калькуляция, срок, КП и проверка перед отправкой
+    python sales.py check <номер>                       проверка текущего КП перед отправкой, после правки
     python sales.py revise <номер> request=@zapros reason=@prichina [qty=…] [margin=…] [line=N] [declined=@otkaz]
     python sales.py order <номер> qty=<кол-во> words=@slova by=@kto [line=N] [at=<время>] [doc=@dok]
                                                         заказ получен: какой вариант, кто сказал, когда
@@ -728,7 +728,7 @@ def flow(form, prefix=''):
     if not rev['check']['ok'] or rev['check']['hash'] != C.digest(read_file(kp_path)):
         set_wait(form, 11, None)
         return 0, 'WORK', head + work(
-            'КП %s не прошло наружную проверку или изменено после неё. Находки: %s. %s' % (
+            'КП %s не прошло проверку перед отправкой или изменено после неё. Находки: %s. %s' % (
                 show(kp_path), '; '.join(rev['check'].get('found') or ['изменено']), FIX_KP % (CMD, ref)))
     if not rev.get('released'):
         set_wait(form, 11, 'человек: точка 4 — выпуск КП, редакция %d' % rev['rev'])
@@ -1071,7 +1071,7 @@ def cmd_inputs(args):
     if missing:
         lines.append('Нет: %s.' % ', '.join(missing))
     if unknown:
-        lines.append('Не взяты: %s.' % '; '.join(unknown))
+        lines.append('Не учтены: %s.' % '; '.join(unknown))
     return answer(0, 'OK', say(' '.join(lines), 'Выполни %s status' % CMD))
 
 
@@ -1221,7 +1221,7 @@ def emit(form, kp, rev, prof, rts, found, threshold):
     rev['freshness'] = fresh
     kp_text = DOC.kp(form, rev, prof, today)
     labels = sorted({x for ln in rev['lines'] for b in ln.get('breaks') or [] for x in b.get('labels', [])})
-    states = {'confirmed': 'подтверждена', 'placeholder': 'заглушка'}
+    states = {'confirmed': 'подтверждена', 'placeholder': 'условное значение, не подтверждено'}
     rates_note = '; '.join('%s — %s' % (CO.TITLES[k], states.get((rts.get(k) or {}).get('state'), 'не задана'))
                            for k in ('labor', 'overhead', 'margin', 'vat')) + ('; ' + '; '.join(labels) if labels
                                                                                 else '')
@@ -1369,7 +1369,7 @@ def cmd_check(args):
     save(inq(form['ref'], 'кп.json'), kp)
     vypusk_kp(form, rev, profile())   # полоса «Отправителю» говорит, прошла ли проверка
     if res:
-        return answer(10, 'OUTBOUND', 'КОМАНДА НЕ ПРОШЛА: КП %s не прошло наружную проверку:\n- %s\n%s' % (
+        return answer(10, 'OUTBOUND', 'КОМАНДА НЕ ПРОШЛА: КП %s не прошло проверку перед отправкой:\n- %s\n%s' % (
             show(p), '\n- '.join(res), FIX_KP % (CMD, form['ref'])))
     code, word, text = flow(form, 'Наружная проверка КП пройдена.')
     save_form(form)
