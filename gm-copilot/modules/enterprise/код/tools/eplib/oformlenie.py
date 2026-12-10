@@ -5,7 +5,8 @@ maket/). Источник правды — gm-copilot/dizayn/oformlenie.py; в �
 Документ — словарь с полями шапки и списком блоков. Из него:
     html(doc)              → самодостаточная страница: стили внутри, без сети и внешних файлов, системные шрифты
     docx(doc)              → байты .docx (минимальный OOXML через zipfile) — для документов, которые правят руками
-    pdf(html_put, pdf_put) → PDF печатью установленного браузера (Edge, Chrome, Chromium); нет браузера — причина
+    pdf(html_put, pdf_put) → PDF печатью установленного браузера (Edge, Chrome, Chromium); не напечатал один —
+                             пробует следующий; не напечатал ни один или браузера нет — причина словами
     vypustit(doc, papka, imya, formaty) → пишет файлы, возвращает ([(формат, путь)], [(формат, причина)])
     papka_dokumentov(koren, vid) → видимая папка выпущенных документов: <рабочая папка>/Документы/<вид>
 
@@ -64,6 +65,7 @@ import io
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import urllib.parse
@@ -1522,19 +1524,37 @@ BRAUZERY = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
 ]
+NET_BRAUZERA = 'нет браузера Edge или Chrome'
+
+
+def brauzery():
+    """Все установленные браузеры для печати — по порядку BRAUZERY, затем найденные по имени; без повторов."""
+    if os.environ.get('GM_BEZ_BRAUZERA'):
+        return []
+    naydeno = [p for p in BRAUZERY if os.path.isfile(p)]
+    naydeno += [shutil.which(imya) for imya in ('msedge', 'google-chrome', 'chromium', 'chromium-browser', 'chrome')]
+    vse, bylo = [], set()
+    for p in naydeno:
+        k = p and os.path.normcase(os.path.realpath(p))
+        if k and k not in bylo:
+            bylo.add(k)
+            vse.append(p)
+    return vse
 
 
 def brauzer():
-    if os.environ.get('GM_BEZ_BRAUZERA'):
-        return None
-    for p in BRAUZERY:
-        if os.path.isfile(p):
-            return p
-    for imya in ('msedge', 'google-chrome', 'chromium', 'chromium-browser', 'chrome'):
-        p = shutil.which(imya)
-        if p:
-            return p
-    return None
+    """Первый из установленных браузеров или None. Печать пробует все по очереди — brauzery()."""
+    b = brauzery()
+    return b[0] if b else None
+
+
+def imya_brauzera(put):
+    """Имя браузера для человека — по имени его программы."""
+    n = os.path.basename(put).lower()
+    for klyuch, imya in (('edge', 'Edge'), ('chromium', 'Chromium'), ('chrome', 'Chrome')):
+        if klyuch in n:
+            return imya
+    return 'браузер'
 
 
 def _uri(put):
@@ -1543,21 +1563,79 @@ def _uri(put):
     return 'file:///' + urllib.parse.quote(os.path.abspath(put).replace(os.sep, '/').lstrip('/'), safe='/:')
 
 
-def _zapusk(argi, rezultat):
-    b = brauzer()
-    if not b:
-        return 'нет браузера Edge или Chrome'
-    profil = tempfile.mkdtemp(prefix='oformlenie-')
+ZHDAT_BRAUZER = 120  # секунд на одну печать; дольше — браузер снимается вместе с дочерними процессами
+
+
+def _tselyy(put):
+    """Файл записан до конца: PDF кончается меткой %%EOF, PNG — блоком IEND. Код выхода браузера не в счёт: Edge
+    выходит с 0 и без файла (10.12), а упавший посреди записи оставляет обрывок любой длины (проверка Кими 6.6)."""
     try:
-        r = subprocess.run([b, '--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + profil] + argi,
-                           capture_output=True, timeout=120)
-        if not os.path.isfile(rezultat) or os.path.getsize(rezultat) < 1000:
-            return 'браузер не напечатал (код %s)' % r.returncode
-        return ''
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 'браузер не напечатал (%s)' % e
-    finally:
-        shutil.rmtree(profil, ignore_errors=True)
+        razmer = os.path.getsize(put)
+        if razmer < 1000:
+            return False
+        with open(put, 'rb') as f:
+            f.seek(max(0, razmer - 1024))
+            hvost = f.read()
+    except OSError:
+        return False
+    rasshirenie = os.path.splitext(put)[1].lower()
+    if rasshirenie == '.pdf':
+        return b'%%EOF' in hvost
+    if rasshirenie == '.png':
+        return hvost.endswith(b'IEND\xaeB`\x82')
+    return True
+
+
+def _snyat_derevo(p):
+    """Снять зависший браузер вместе с дочерними процессами: снятый один главный оставляет их жить (проверка Кими 6.6)."""
+    try:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        p.kill()
+    except OSError:
+        pass
+    p.wait()
+
+
+def _zapusk(argi, rezultat, chto):
+    """Печать браузером: пробует установленные по очереди, пока один не запишет файл целиком. '' — готово, иначе
+    причина словами — без текста ошибки на английском и без служебных папок. 10.12: Edge в фоне вышел с кодом 0 и
+    файла не записал, а Chrome на той же машине печатал — поэтому один неудачный браузер не значит «PDF не будет».
+    Вывод браузера не нужен и не читается: дочерний процесс, который держит его открытым, не задержит ответ."""
+    spisok = brauzery()
+    if not spisok:
+        return NET_BRAUZERA
+    neudachi = []
+    for b in spisok:
+        _ubrat_staryy(rezultat)              # обрывок от прежнего браузера не должен сойти за готовый файл
+        profil = tempfile.mkdtemp(prefix='oformlenie-')
+        try:
+            p = subprocess.Popen([b, '--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + profil] +
+                                 argi, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=os.name != 'nt')
+            try:
+                p.wait(timeout=ZHDAT_BRAUZER)
+            except subprocess.TimeoutExpired:
+                _snyat_derevo(p)
+                raise
+            if _tselyy(rezultat):
+                return ''
+            neudachi.append('%s закрылся, не записав файл' % imya_brauzera(b))
+        except subprocess.TimeoutExpired:
+            neudachi.append('%s не ответил за 2 минуты' % imya_brauzera(b))
+        except OSError:
+            neudachi.append('%s не запустился' % imya_brauzera(b))
+        finally:
+            shutil.rmtree(profil, ignore_errors=True)
+    _ubrat_staryy(rezultat)                  # битый обрывок в «Документах» хуже, чем честное «нет»
+    return '%s не %s %s: %s' % ('ни один браузер' if len(spisok) > 1 else 'браузер',
+                                'напечатал' if chto == 'PDF' else 'сделал', chto, '; '.join(neudachi))
 
 
 def _ubrat_staryy(put):
@@ -1570,12 +1648,20 @@ def _ubrat_staryy(put):
         return 'прежний файл «%s» открыт в другой программе — закройте его и повторите' % os.path.basename(put)
 
 
-def pdf(put_html, put_pdf):
-    """PDF печатью браузера: '' — готово, иначе причина словами. Колонтитулы — из @page документа."""
+PODSKAZKA_PDF = '. HTML готов — откройте его в браузере и сохраните в PDF через «Печать»'
+
+
+def pdf(put_html, put_pdf, podskazka=PODSKAZKA_PDF):
+    """PDF печатью браузера: '' — готово, иначе причина словами. Колонтитулы — из @page документа. podskazka —
+    что делать человеку, когда браузеры есть, но ни один не напечатал (у «Линии» — своя кнопка печати на листе)."""
     zanyat = _ubrat_staryy(put_pdf)
     if zanyat:
         return zanyat
-    return _zapusk(['--no-pdf-header-footer', '--print-to-pdf=' + os.path.abspath(put_pdf), _uri(put_html)], put_pdf)
+    beda = _zapusk(['--no-pdf-header-footer', '--print-to-pdf=' + os.path.abspath(put_pdf), _uri(put_html)], put_pdf,
+                   'PDF')
+    if beda and beda != NET_BRAUZERA:
+        beda += podskazka
+    return beda
 
 
 def snimok(put_html, put_png, shirina=1280, vysota=2000):
@@ -1584,7 +1670,7 @@ def snimok(put_html, put_png, shirina=1280, vysota=2000):
     if zanyat:
         return zanyat
     return _zapusk(['--hide-scrollbars', '--window-size=%d,%d' % (shirina, vysota), '--screenshot=' + os.path.abspath(put_png),
-                    _uri(put_html)], put_png)
+                    _uri(put_html)], put_png, 'снимок')
 
 
 def papka_dokumentov(koren, vid):

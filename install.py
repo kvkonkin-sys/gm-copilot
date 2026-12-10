@@ -29,10 +29,10 @@ RAB = os.path.dirname(os.path.abspath(__file__))
 PAKET = os.path.join(RAB, 'gm-copilot')
 COWORK = os.path.expanduser(os.path.join('~', '.wsc', 'config'))
 VHOD = 'co-pilot-start'
-NABOR = 'GM Copilot'  # имя набора — сборка меняет его на имя выпуска (Co-CIB, GM Copilot), как и VHOD, и папку пакета
+NABOR = 'GM Copilot'  # имя набора; сборка набора GM меняет его на своё, как и VHOD, и папку пакета
 # Прежние имена собраны из кусков: сборка переименовывает набор во всём тексте установщика, а прежнее должно остаться
 # прежним, иначе установщик не узнает версию, которую обновляет.
-PAKET_6_0 = 'co-' + 'cpo'  # папка пакета банковского набора до Co-CIB (6.0.0.x)
+PAKET_6_0 = 'co-' + 'cpo'  # папка пакета банковского набора под прежним именем (6.0, 6.1)
 NAVYKI_6_0 = ('co-' + 'cpo-start', 'co-' + 'cpo-setup')
 # входы наборов, которые могут стоять на одной машине: в общей папке GigaCowork они не должны делить одни слова
 DVERI = {'co-' + 'cpo-start': 'Co-' + 'CPO', 'co-' + 'cib-start': 'Co-' + 'CIB', 'co-pilot-start': 'GM Copilot'}
@@ -578,7 +578,7 @@ def staraya_postavka(rab=RAB):
 
 
 METKA_5 = os.path.join('.gigacode', '.gm-copilot-5-ubiraetsya')  # 5.x была здесь: помнит и после оборванной установки
-METKA_5_PREZHNYAYA = os.path.join('.gigacode', '.co-' + 'cpo-5-ubiraetsya')  # её же оставил GM Copilot до переименования
+METKA_5_PREZHNYAYA = os.path.join('.gigacode', '.co-' + 'cpo-5-ubiraetsya')  # её же оставлял набор под прежним именем
 
 
 def _versiya(papka):
@@ -614,7 +614,7 @@ def kist_1_netronuta(rab=RAB):
 
 
 def staryy_paket(rab=RAB):
-    """Пакет под прежним именем (GM Copilot 6.0 рядом с Co-CIB) или ''. Только наш: VERSION, отпечатки и навыки на месте
+    """Пакет под прежним именем (6.0 и 6.1 рядом с новым) или ''. Только наш: VERSION, отпечатки и навыки на месте
     (ревью: папку с таким именем удаляли, не глядя, что в ней)."""
     p = os.path.join(rab, PAKET_6_0)
     if PAKET_6_0 not in _pakety_6() or PAKET_6_0 == os.path.basename(PAKET) or not os.path.isdir(p):

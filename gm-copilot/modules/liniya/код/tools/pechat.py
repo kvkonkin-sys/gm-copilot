@@ -4,7 +4,8 @@
 Рисует сама, без внешних файлов и сети: схема узлов из schema.md с подписями по словарю на каждом языке, знаки
 безопасности по меткам пунктов ([!] осторожно, [x] запрещено, [o] обязательно), шаги крупными номерами, величины
 выделены, неисправности — карточками. Фото из папки foto/ встраиваются. PDF — печатью установленного браузера
-(Edge, Chrome, Chromium); браузера нет — остаётся HTML с кнопкой печати.
+(Edge, Chrome, Chromium — по очереди, пока один не напечатает); не напечатал ни один или браузера нет — остаётся HTML
+с кнопкой печати и причина словами.
 """
 import base64
 import datetime
@@ -13,10 +14,8 @@ import html
 import math
 import os
 import re
-import shutil
-import subprocess
-import tempfile
 
+import oformlenie as OF
 import velichiny
 
 RAZDEL_ZNAK = {
@@ -369,41 +368,17 @@ def stranica(zagolovok, listy, s_vyborom):
 
 # ---------- PDF ----------
 
-BRAUZERY = [
-    r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
-    r'C:\Program Files\Google\Chrome\Application\chrome.exe', r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-]
-
-
-def brauzer():
-    for p in BRAUZERY:
-        if os.path.isfile(p):
-            return p
-    for imya in ('msedge', 'google-chrome', 'chromium', 'chromium-browser', 'chrome'):
-        p = shutil.which(imya)
-        if p:
-            return p
-    return None
+PODSKAZKA_PDF = ' — откройте HTML и нажмите «PDF / печать»'
 
 
 def v_pdf(put_html, put_pdf):
-    b = brauzer()
-    if not b:
-        return 'браузера Edge или Chrome нет — откройте HTML и нажмите «PDF / печать»'
-    profil = tempfile.mkdtemp(prefix='liniya-pdf-')
-    try:
-        uri = 'file:///' + os.path.abspath(put_html).replace(os.sep, '/').lstrip('/')
-        r = subprocess.run([b, '--headless=new', '--disable-gpu', '--no-pdf-header-footer', '--user-data-dir=' + profil,
-                            '--print-to-pdf=' + os.path.abspath(put_pdf), uri], capture_output=True, timeout=90)
-        if not os.path.isfile(put_pdf) or os.path.getsize(put_pdf) < 1000:
-            return 'браузер не напечатал PDF (код %s) — откройте HTML и нажмите «PDF / печать»' % r.returncode
-        return ''
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 'браузер не напечатал PDF (%s) — откройте HTML и нажмите «PDF / печать»' % e
-    finally:
-        shutil.rmtree(profil, ignore_errors=True)
+    """PDF печатью браузера: '' — готово, иначе причина словами. Очередь браузеров (не напечатал Edge — пробует
+    Chrome), проверка файла и причина без английских ошибок — общие с документами набора: oformlenie.py, копия
+    источника gm-copilot/dizayn (тест Kopii сверяет побайтно)."""
+    beda = OF.pdf(put_html, put_pdf, PODSKAZKA_PDF)
+    if beda == OF.NET_BRAUZERA:
+        return 'браузера Edge или Chrome нет' + PODSKAZKA_PDF
+    return beda
 
 
 def foto_html(papka):
