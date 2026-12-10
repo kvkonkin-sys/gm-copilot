@@ -257,18 +257,29 @@ def mod_profilya(koren, profil):
         return None
 
 
-def kuski(koren, navyk, profil=None):
-    """Куски профиля для навыка ядра от активного мода: {кусок: текст}."""
-    m = mod_profilya(koren, profil if profil is not None else aktivnyy(koren))
-    if not m:
-        return {}
-    p = os.path.join(m['papka'], 'profil.json')
+def _kuski_moda(m, navyk):
     try:
-        d = _json(p)
+        d = _json(os.path.join(m['papka'], 'profil.json'))
     except (OSError, ValueError):
         return {}
     v = d.get(navyk, {}) if isinstance(d, dict) else {}
     return {k: t for k, t in v.items() if isinstance(t, str)} if isinstance(v, dict) else {}
+
+
+def kuski(koren, navyk, profil=None):
+    """Куски для навыка ядра: {кусок: текст}. Модули без профиля («Кисть») дают свои куски всегда — дверь называет их,
+    когда они стоят; мод активного профиля — поверх (места профиля у них разные)."""
+    try:
+        bez = [m for m in mody(koren) if not m.get('профиль')]
+    except ModError:
+        bez = []
+    out = {}
+    for m in bez:
+        out.update(_kuski_moda(m, navyk))
+    m = mod_profilya(koren, profil if profil is not None else aktivnyy(koren))
+    if m:
+        out.update(_kuski_moda(m, navyk))
+    return out
 
 
 def otrisovat(tekst, kuski_navyka):

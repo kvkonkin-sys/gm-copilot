@@ -54,9 +54,9 @@ def programma(modul, rel):
 def vyvod_bez_padeniy():
     """Знак, которого нет в кодировке вывода (труба Windows — cp1251, «→», «≈»), заменяется, а не роняет программу
     модуля: экзамен финансов 6.1 07.12 — `fincalc.py vidy | head` падал с UnicodeEncodeError. Кодировка та же."""
-    for potok in (sys.stdout, sys.stderr):
+    for vyvod in (sys.stdout, sys.stderr):
         try:
-            potok.reconfigure(errors='replace')
+            vyvod.reconfigure(errors='replace')
         except (AttributeError, ValueError):  # подменённый поток без reconfigure
             pass
 

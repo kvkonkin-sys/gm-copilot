@@ -18,6 +18,13 @@
     python specgate.py lint <файл или папка> [ещё …]                  поиск паролей, токенов и ключей в файлах
     python specgate.py export <decomposition.json>                    постановка из подтверждённого дерева: документ
                                                                        для людей и файл импорта CSV для трекера или CRM
+    python specgate.py route profile <change-id> - <<'PROFIL'          требования согласований (0.9): черновик профиля
+                                                                       изменения — JSON со стандартного ввода; программа
+                                                                       проверит форму и задаст вопросы маршрутизатора
+    python specgate.py route answers <change-id> - <<'OTVETY'          ответы человека на эти вопросы ({"поле": "да"})
+    python specgate.py route confirm <change-id> words=- <<'OTVET'     его ответ на профиль; «да» — маршрут и раздел
+                                                                       «Требования согласований» в спецификации
+    python specgate.py route build <change-id>                        пересчитать по подтверждённому профилю
 
 Запуск из навыка: bz.py mod run intent-to-spec tools/specgate.py <команда> <аргументы>
 Ответ — строка для модели `SG <код> <слово> <файл ответа>`; что делать дальше — в файле ответа (`otvet.md` в папке
@@ -51,6 +58,15 @@
 (0.7: модель переносила его не на все строки, человек повторял); на экране общее — одной строкой, постановка дерево
 не пересказывает.
 
+Требования согласований (0.9): адаптер к внешнему навыку-маршрутизатору согласований продукта — какие подразделения
+и регуляторы что требуют от изменения и в каком порядке. Навык подключает человек в настройках мода (блок
+`маршрутизатор_согласований`: программа, папка данных, снимок базы); не подключён — шаг молча пропускается, всё
+остальное работает как раньше. Граница держится контрактом навыка (вызов, профиль, route.json, снимок) и тестом на
+учебном маршрутизаторе (тесты/данные/учебный-маршрутизатор/): базу, регламенты и контакты программа не копирует.
+Маршрут строится только по профилю, на который человек сказал «да»; пункты по неутверждённым основаниям помечены
+«по черновой базе, не подтверждено». Раздел пишется в спецификацию прогона, узлы-согласования — в дерево (блок
+approvals ставит программа из итога маршрута), так что правка маршрута после подтверждения дерева снимает его.
+
 Что инструмент не делает: не создаёт тикеты, не вызывает трекеры и Git, не решает за человека, какое дерево
 правильное. Он проверяет форму, хранит подтверждение, которое дал человек, и собирает постановку из подтверждённого.
 Пишет только в папку мода в базе `_Моды/intent-to-spec/` (проверки/, подтверждения/, прогоны/) — туда, где её привязал
@@ -64,10 +80,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 
-ВЕРСИЯ = '0.8'
+ВЕРСИЯ = '0.9'
 ZDES = os.path.dirname(os.path.abspath(__file__))
 ВВОД = os.path.join('.backlog', 'vvod')
 # видимая папка документов для людей в рабочей папке (так у всех модулей набора): копия постановки и файла импорта
@@ -279,7 +297,7 @@ def с_общим(д):
 
 
 def прочитать_дерево(путь):
-    return с_общим(прочитать_json(путь))
+    return с_согласованиями(с_общим(прочитать_json(путь)))
 
 
 def проверить_общее(общ):
@@ -333,12 +351,14 @@ def проверить_дерево(д):
         if r.get('priority') not in ПРИОРИТЕТЫ:
             ош.append('%s: priority должен быть одним из %s' % (r['id'], '/'.join(ПРИОРИТЕТЫ)))
 
+    ош += проверить_согласования(д)
+    ид_согл = {a.get('id') for a in д.get(СОГЛАСОВАНИЯ) or [] if isinstance(a, dict)}
     по_ид = {}
     for n in узлы:
         if not isinstance(n, dict) or not n.get('id'):
             ош.append('узел без id: %r' % (n,))
             continue
-        if n['id'] in по_ид:
+        if n['id'] in по_ид or n['id'] in ид_согл:
             ош.append('повтор id узла %s' % n['id'])
         по_ид[n['id']] = n
         if n.get('type') not in ТИПЫ_УЗЛОВ:
@@ -429,6 +449,8 @@ def проверить_дерево(д):
     граф = {}
     for n in по_ид.values():
         for d_ in n.get('depends_on') or []:
+            if d_ in ид_согл:       # задача ждёт согласования (0.9): узел согласования ни от чего в дереве не зависит
+                continue
             if d_ not in по_ид:
                 ош.append('%s: depends_on ссылается на неизвестный узел %s' % (n['id'], d_))
             else:
@@ -463,6 +485,8 @@ def проверить_дерево(д):
     сводка = {'требований': len(ид_треб), 'must': sum(1 for r in ид_треб.values() if r.get('priority') == 'Must'),
               'узлов': len(по_ид), 'историй': len(истории), 'листовых_задач': len(листья_задач),
               'непокрытых_must': len(непокрытые), 'снятий_покрытия': len(переопр)}
+    if ид_согл:
+        сводка['согласований'] = len(ид_согл)
     return ош, пр, сводка
 
 
@@ -477,8 +501,14 @@ def канон_дерева(д):
                    for n in д.get('nodes') or []), key=lambda x: str(x['id']))
     пер = sorted(({'req': o.get('req'), 'reason': o.get('reason'), 'by': o.get('by')} for o in д.get('overrides') or []),
                  key=lambda x: str(x['req']))
-    return {'change_id': д.get('change_id'), 'tracker_marker': д.get('tracker_marker'), 'requirements': треб,
-            'nodes': узлы, 'overrides': пер}
+    канон = {'change_id': д.get('change_id'), 'tracker_marker': д.get('tracker_marker'), 'requirements': треб,
+             'nodes': узлы, 'overrides': пер}
+    # согласования (0.9) — в хэше, только если они есть: прежние деревья хэшируются как раньше, а правка маршрута
+    # после «да» делает подтверждение недействительным
+    if д.get(СОГЛАСОВАНИЯ):
+        канон[СОГЛАСОВАНИЯ] = sorted(({k: a.get(k) for k in ПОЛЯ_СОГЛАСОВАНИЯ} for a in д[СОГЛАСОВАНИЯ]
+                                      if isinstance(a, dict)), key=lambda x: str(x['id']))
+    return канон
 
 
 def хэш_дерева(д):
@@ -747,6 +777,7 @@ def дерево_словами(д):
         своё = [кусок_людям(поле, подпись, поле_людям(n, поле)) for поле, подпись in ОБЩИЕ_ПОЛЯ
                 if поле not in общее and поле_людям(n, поле)]
         стр.append('%s— %s' % ('   ' * max(уровень - 1, 0), n.get('title', '')) + (': ' + '; '.join(своё) if своё else ''))
+    стр += согласования_словами(д)
     if общее:
         стр += ['', 'Для всех задач:']
         for поле, подпись in ОБЩИЕ_ПОЛЯ:
@@ -1210,13 +1241,26 @@ def команда_spec(арг):
     else:
         записано, где = [os.path.abspath(п) for п in тексты], 'Файлы — там, где их держит ваш репозиторий.'
     os.makedirs(к, exist_ok=True)
+    запись = {'change_id': change, 'файлы': записано, 'дата': дата()}
+    if not файлы and not (профиль == 'openspec' and not документ and корень and os.path.isdir(корень)):
+        запись['копия'] = док           # 0.9: раздел требований согласований пишется и в копию для людей
     with open(os.path.join(к, ЗАПИСАНО), 'w', encoding='utf-8', newline='\n') as f:
-        json.dump({'change_id': change, 'файлы': записано, 'дата': дата()}, f, ensure_ascii=False, indent=2)
+        json.dump(запись, f, ensure_ascii=False, indent=2)
         f.write('\n')
-    return ответ(0, 'OK', работа(
-        'спецификация записана. Человеку словами: «Спецификация записана. %s» Если он уже просил задачи — '
-        'переходи к дереву задач (%s tree <decomposition.json>); если нет — спроси, раскладывать ли её на задачи.'
-        % (где, команда())))
+    дальше = ('Если он уже просил задачи — переходи к дереву задач (%s tree <decomposition.json>); если нет — спроси, '
+              'раскладывать ли её на задачи.' % команда())
+    и = итог_согласований(change)
+    if и:
+        # спецификацию переписали: раздел согласований программа возвращает сама, а описание изменения могло устареть
+        вписать_раздел(change, раздел_спецификации(и))
+        дальше = ('Раздел требований согласований программа вернула в спецификацию. Если в спецификации поменялось то, '
+                  'что описывает изменение для согласований (данные, деньги, подрядчики, этап), — составь черновик '
+                  'описания заново: %s; программа скажет человеку, что изменилось в согласованиях. Иначе — %s'
+                  % (вызов_route('profile', change), дальше))
+    elif маршрутизатор() and not согласования_ждут(change):
+        дальше = ('Следующий шаг — требования согласований, до дерева задач. %s' % как_начать_согласования(change))
+    return ответ(0, 'OK', работа('спецификация записана. Человеку словами: «Спецификация записана. %s» %s'
+                                 % (где, дальше)))
 
 
 def команда_tree(арг):
@@ -1225,6 +1269,11 @@ def команда_tree(арг):
     д = прочитать_дерево(арг[0])
     if isinstance(д, dict) and isinstance(д.get('change_id'), str) and not файлы_спеки(д['change_id']):
         return ответ(10, 'NOSPEC', нет_спеки(д['change_id']))
+    if isinstance(д, dict) and isinstance(д.get('change_id'), str) and маршрутизатор() and \
+            not согласования_ждут(д['change_id']):
+        return ответ(10, 'NOROUTE', работа(
+            'до дерева задач — требования согласований: они подключены в настройках, а маршрута для «%s» ещё нет. %s'
+            % (д['change_id'], как_начать_согласования(д['change_id']))))
     ош, пр, св = проверить_дерево(д)
     стр = ['# Проверка дерева задач · %s' % (д.get('change_id') if isinstance(д, dict) else '?'), '',
            'Дата: %s · файл: %s' % (дата(), арг[0]), '',
@@ -1233,6 +1282,11 @@ def команда_tree(арг):
     стр += ['- ' + e for e in ош] or ['- нет']
     стр += ['', '## Предупреждения']
     стр += ['- ' + e for e in пр] or ['- нет']
+    if isinstance(д, dict) and д.get(СОГЛАСОВАНИЯ):
+        стр += ['', '## Согласования (ставит программа из требований согласований)']
+        стр += ['- %s · Согласование: %s — %s; этап %s; блокирует: %s%s' % (
+            a['id'], a.get('title'), a.get('partner'), a.get('ppp_stage'), a.get('blocking'),
+            '; по черновой базе, не подтверждено' if a.get('draft') else '') for a in д[СОГЛАСОВАНИЯ]]
     if not ош:
         стр += ['', 'Хэш дерева: `%s`' % хэш_дерева(д)]
     путь = os.path.join(папка('проверки'), '%s-дерево-%s.md' % (безопасное_имя(д.get('change_id') if isinstance(д, dict) else ''), дата()))
@@ -1466,6 +1520,7 @@ def собрать_постановку(д, подтверждение):
            'Метрика — по чему видно результат; её значения копятся от проверки к проверке (регулярный менеджмент, '
            '`Метрики.csv` команды). Контрольная точка — дата, к которой видно промежуточный результат.', '',
            '| № | Метрика | Откуда значения | Контрольные точки |', '|---|---|---|---|'] + контроль
+    md += согласования_постановки(д)
     md += ['', '## Не названо', '']
     md += ['- ' + п for п in пробелы] or ['- всё названо']
     md += ['', '## Как загрузить', '',
@@ -1494,6 +1549,11 @@ def постановка_людям(д, з, куда_док):
         стр.append('Срок у всех задач — %s.' % дата_людям(сроки[0]))
     elif сроки:
         стр.append('Сроки — с %s по %s.' % (дата_людям(сроки[0]), дата_людям(сроки[-1])))
+    согл = д.get(СОГЛАСОВАНИЯ) or []
+    if согл:
+        стр.append('Согласований — %d, держат следующий этап — %d; они в постановке отдельным разделом%s.' % (
+            len(согл), sum(1 for a in согл if a.get('blocking') == 'true'),
+            ' (%s)' % ЧЕРНОВАЯ if any(a.get('draft') for a in согл) else ''))
     пробелы = не_названо([n for _, n in порядок_узлов(д)], узлы)
     if пробелы:
         стр += ['', 'Не названо — так и написано в постановке, я ничего не подставлял:'] + пробелы
@@ -1538,11 +1598,915 @@ def команда_export(арг):
     return ответ(0, 'OK', скажи(постановка_людям(д, з, док)))
 
 
+# ---------------------------------------------------------------- требования согласований (0.9)
+#
+# Адаптер к внешнему навыку-маршрутизатору согласований продукта (автор навыка — другой человек, бандл 2026-12-09).
+# Граница — контракт навыка: вызов `python router.py [--data-root D] --json <команда>`, профиль на входе, route.json
+# на выходе, снимок базы (dependencies, gaps, partners, sources, context_fields). Код навыка, его базу и регламенты
+# программа не копирует; список полей условий не зашит — он в базе навыка. Учебный маршрутизатор с тем же вызовом —
+# в тестовых данных модуля: на нём контрактные тесты.
+
+МАРШРУТИЗАТОР = 'маршрутизатор_согласований'
+СОГЛАСОВАНИЯ = 'approvals'
+ПОЛЯ_СОГЛАСОВАНИЯ = ('id', 'title', 'partner', 'ppp_stage', 'phase', 'kind', 'blocking', 'package', 'due', 'source',
+                     'draft', 'after')
+# контракт профиля навыка (schemas/profile.schema.json, router.normalize_profile): что программа проверяет до вызова
+ПОЛЯ_ПРОФИЛЯ = ('product_name', 'description', 'product_type', 'audience', 'stage', 'ppp_stage', 'event',
+                'target_event', 'stage_meta', 'fields')
+ТИПЫ_ИЗМЕНЕНИЯ = {'new': 'новый продукт', 'change': 'доработка существующего продукта'}
+АУДИТОРИИ = {'internal': 'внутренние пользователи', 'b2b': 'компании', 'b2c': 'частные клиенты',
+             'mixed': 'и компании, и частные клиенты'}
+ЭТАПЫ_ПРОЦЕССА = ('S02', 'S06', 'S07', 'S09', 'S10', 'S13', 'S14', 'S17', 'S19', 'S20', 'S21', 'S23', 'S24', 'S25')
+СОБЫТИЯ = {'new_product': 'новый продукт', 'vision': 'видение', 'strategy_mvp': 'стратегия и первая версия',
+           'risk_assessment': 'оценка рисков', 'pilot_launch': 'запуск пилота',
+           'production_launch': 'запуск в промышленную эксплуатацию', 'material_change': 'существенное изменение',
+           'decommission': 'вывод из эксплуатации'}
+СОСТОЯНИЯ_ПОЛЯ = ('true', 'false', 'unknown', 'not_applicable')
+ТИПЫ_ПОЛЯ = ('boolean', 'enum', 'enum_set', 'string', 'number', 'date')
+# что модель может поставить сама: выведено из текста; «user_explicit» — только ответ человека через навык
+ИЗ_ТЕКСТА = ('document_extracted', 'inferred_unconfirmed')
+ВЕРХ_ПРОФИЛЯ = {'event': 'event', 'target_event': 'event', 'audience': 'audience', 'product_type': 'product_type',
+                'stage': 'stage', 'ppp_stage': 'stage', 'product_name': 'product_name'}
+ВИДЫ_РЕШЕНИЯ = {'approval': 'согласование', 'review': 'экспертиза', 'consultation': 'консультация'}
+КОГДА = {'required_now': 'сейчас', 'before_target_gate': 'до следующих ворот', 'future_reference': 'на следующих этапах'}
+БЛОКИРУЕТ = {'true': 'да — следующий этап без него не начинается', 'false': 'нет', 'unknown': 'неизвестно'}
+ХАРАКТЕР_СРОКА = {'normative': 'норма', 'indicative': 'ориентир'}
+РЕШЕНИЯ_СЛОВАМИ = {'required': 'нужно согласование', 'not_required': 'согласование не нужно',
+                   'needs_triage': 'нужно уточнить', 'unsupported': 'в базе нет данных', None: 'не было в маршруте'}
+ЧЕРНОВАЯ = 'по черновой базе, не подтверждено'
+# верх описания — наш контракт с навыком, вопросы о нём — нашими словами (у навыка они с внутренними сокращениями)
+ВОПРОСЫ_ВЕРХА = {
+    'ppp_stage': 'На каком этапе продуктового процесса изменение сейчас? Назовите номер или название этапа.',
+    'product_type': 'Это новый продукт или доработка существующего?',
+    'target_event': 'Какое ближайшее событие у изменения: видение, оценка рисков, запуск пилота, запуск в промышленную '
+                    'эксплуатацию, существенное изменение, вывод из эксплуатации?',
+    'audience': 'Для кого изменение: внутренние пользователи, компании, частные клиенты или и те, и другие?'}
+
+
+class СбойМаршрутизатора(Exception):
+    def __init__(self, код, подробно):
+        Exception.__init__(self, подробно)
+        self.код, self.подробно = код, подробно
+
+
+def настройки_мода():
+    try:
+        with open(os.path.join(корень_мода(), 'настройки.json'), encoding='utf-8') as f:
+            н = json.load(f)
+        return н if isinstance(н, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def маршрутизатор():
+    """Настройка навыка согласований: {'программа', 'данные', 'снимок'} или None — не подключён (нет пути или файла
+    программы): тогда шаг молча пропускается."""
+    блок = настройки_мода().get(МАРШРУТИЗАТОР)
+    блок = блок if isinstance(блок, dict) else {}
+
+    def зн(ключ):
+        v = блок.get(ключ)
+        v = v.get('значение') if isinstance(v, dict) else None
+        return v.strip() if isinstance(v, str) and v.strip() else None
+    прог = зн('программа')
+    if not прог or not os.path.isfile(прог):
+        return None
+    return {'программа': прог, 'данные': зн('папка_данных'), 'снимок': зн('снимок_базы')}
+
+
+def снимок_базы(м):
+    """Снимок базы навыка для того, чего нет в маршруте (порядок, пробелы, подписи полей): из настроек, иначе
+    опубликованный в папке данных (kb/current.json). Нет — None: порядок тогда «не подтверждён»."""
+    п = м.get('снимок')
+    if not п and м.get('данные'):
+        индекс = os.path.join(м['данные'], 'kb', 'current.json')
+        try:
+            with open(индекс, encoding='utf-8') as f:
+                и = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if isinstance(и, dict) and и.get('snapshot_path'):
+            п = os.path.join(os.path.dirname(индекс), и['snapshot_path'])
+        else:
+            return и if isinstance(и, dict) else None
+    if not п:
+        return None
+    try:
+        with open(п, encoding='utf-8') as f:
+            с = json.load(f)
+        return с if isinstance(с, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def арг_снимка(м):
+    return ['--snapshot', м['снимок']] if м.get('снимок') else []
+
+
+def вызвать(м, *арг):
+    """Навык согласований отдельным процессом; ответ — JSON его стандартного вывода. Код не 0 — СбойМаршрутизатора."""
+    вызов = [sys.executable, м['программа']] + (['--data-root', м['данные']] if м.get('данные') else []) + \
+        ['--json'] + list(арг)
+    try:
+        r = subprocess.run(вызов, capture_output=True, timeout=300,
+                           env=dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1'))
+    except subprocess.TimeoutExpired:
+        raise СбойМаршрутизатора(-1, 'не ответил за 5 минут')
+    except OSError as e:
+        raise СбойМаршрутизатора(-1, 'не запустился: %s' % e.strerror)
+    вывод = r.stdout.decode('utf-8', errors='replace')
+    if r.returncode != 0:
+        raise СбойМаршрутизатора(r.returncode,
+                                 (r.stderr.decode('utf-8', errors='replace').strip() or вывод.strip())[-400:])
+    try:
+        return json.loads(вывод)
+    except ValueError:
+        raise СбойМаршрутизатора(-2, 'ответ не JSON: %s' % вывод.strip()[:200])
+
+
+def папка_согласований(change):
+    п = os.path.join(папка_прогона(change), 'согласования')
+    os.makedirs(п, exist_ok=True)
+    return п
+
+
+def файл_согл(change, имя_):
+    return os.path.join(папка_согласований(change), имя_)
+
+
+def прочитать_если_есть(путь):
+    try:
+        with open(путь, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def записать_json(путь, д):
+    with open(путь, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(д, f, ensure_ascii=False, indent=1)
+        f.write('\n')
+
+
+def хэш_профиля(п):
+    return hashlib.sha256(json.dumps(п, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def итог_согласований(change):
+    return прочитать_если_есть(os.path.join(папка_прогона(change), 'согласования', 'итог.json'))
+
+
+def согласования_ждут(change):
+    """Шаг согласований для дерева пройден: маршрут построен, человек отложил шаг или навык не ответил."""
+    к = os.path.join(папка_прогона(change), 'согласования')
+    return os.path.isfile(os.path.join(к, 'итог.json')) or os.path.isfile(os.path.join(к, 'пропуск.json'))
+
+
+def поля_базы(сн):
+    """{поле: {подпись, вопрос, тип, варианты}} из context_fields и questions снимка — список у навыка, не у нас."""
+    out = {}
+    for f in (сн or {}).get('context_fields') or []:
+        if isinstance(f, dict) and f.get('id'):
+            out[f['id']] = {'подпись': f.get('label'), 'вопрос': f.get('question'), 'тип': f.get('type'),
+                            'варианты': f.get('options')}
+    for k, v in ((сн or {}).get('questions') or {}).items():
+        out.setdefault(k, {})
+        out[k]['вопрос'] = out[k].get('вопрос') or v
+    return out
+
+
+def этап_словами(код, сн=None):
+    """S07 → «этап продуктового процесса 7 «Видение продукта»» (название — из снимка, если есть)."""
+    м = re.match(r'^S0*(\d+)$', str(код or ''))
+    if not м:
+        return 'этап продуктового процесса не назван'
+    названия = {s.get('id'): s.get('title') for s in (сн or {}).get('ppp_stages') or [] if isinstance(s, dict)}
+    return 'этап продуктового процесса %s' % м.group(1) + (' «%s»' % названия[код] if названия.get(код) else '')
+
+
+def как_начать_согласования(change):
+    return ('Составь по записанной спецификации черновик описания изменения и передай его программе через стандартный '
+            'ввод: %s. Образец и поля — процедура, раздел «Требования согласований»; поля условий базы — ниже. '
+            'Человеку ничего не говори: вопросы задаст программа. %s'
+            % (вызов_route('profile', change), поля_для_черновика(маршрутизатор() or {})))
+
+
+def поля_для_черновика(м):
+    """Для модели: поля условий из базы навыка (имя — о чём), чтобы черновик описал изменение по спецификации."""
+    поля = поля_базы(снимок_базы(м)) if м else {}
+    if not поля:
+        return ('Поля условий программа не видит (снимок базы не указан) — пришли черновик с пустым "fields": {}: '
+                'вопросы человеку задаст программа.')
+    return 'Поля условий базы (имя — о чём): %s.' % '; '.join(
+        '%s — %s' % (k, (v.get('вопрос') or v.get('подпись') or '').strip()) for k, v in sorted(поля.items()))
+
+
+def проверить_профиль(п, сн):
+    """Форма черновика профиля по контракту навыка. Список полей условий — из снимка базы (если он виден)."""
+    if not isinstance(п, dict):
+        return ['черновик — JSON-объект {"product_name": …, "product_type": …, "stage": …, "fields": {…}}']
+    ош = ['лишний ключ %s: можно %s' % (k, ', '.join(ПОЛЯ_ПРОФИЛЯ)) for k in п if k not in ПОЛЯ_ПРОФИЛЯ]
+    if п.get('product_type') not in ТИПЫ_ИЗМЕНЕНИЯ:
+        ош.append('product_type — new (новый продукт) или change (доработка), а не %r' % п.get('product_type'))
+    этап = п.get('stage') or п.get('ppp_stage')
+    if этап not in ЭТАПЫ_ПРОЦЕССА:
+        ош.append('stage — код этапа продуктового процесса из %s, а не %r' % (' '.join(ЭТАПЫ_ПРОЦЕССА), этап))
+    событие = п.get('event') or п.get('target_event')
+    if событие is not None and событие not in СОБЫТИЯ:
+        ош.append('event — одно из %s или нет ключа, а не %r' % (', '.join(СОБЫТИЯ), событие))
+    if п.get('audience') is not None and п.get('audience') not in АУДИТОРИИ:
+        ош.append('audience — одно из %s или null' % ', '.join(АУДИТОРИИ))
+    for k in ('product_name', 'description'):
+        if п.get(k) is not None and not isinstance(п.get(k), str):
+            ош.append('%s — строка' % k)
+    этапы_ = п.get('stage_meta')
+    if этапы_ is not None and (not isinstance(этапы_, dict) or any(
+            k not in ЭТАПЫ_ПРОЦЕССА or not isinstance(v, dict) or v.get('state') not in ('current', 'planned')
+            for k, v in этапы_.items())):
+        ош.append('stage_meta — {"S10": {"state": "planned"}}: код этапа и current или planned')
+    поля = п.get('fields', {})
+    if not isinstance(поля, dict):
+        return ош + ['fields — объект {"поле": {"state": …, "value": …, "provenance": …}}']
+    известные = поля_базы(сн)
+    for имя_, з in поля.items():
+        if известные and имя_ not in известные:
+            ош.append('поля %s нет в базе согласований — имена только из списка полей базы' % имя_)
+            continue
+        if not isinstance(з, dict):
+            ош.append('%s — объект {"state", "value", "provenance"}: голое значение навык считает словами человека'
+                      % имя_)
+            continue
+        if з.get('state') not in СОСТОЯНИЯ_ПОЛЯ:
+            ош.append('%s: state — одно из %s' % (имя_, ', '.join(СОСТОЯНИЯ_ПОЛЯ)))
+        if з.get('provenance') not in ИЗ_ТЕКСТА:
+            ош.append('%s: provenance — document_extracted (прямо в тексте) или inferred_unconfirmed (догадка); '
+                      'слова человека попадают в профиль только его ответами' % имя_)
+        if з.get('type') is not None and з.get('type') not in ТИПЫ_ПОЛЯ:
+            ош.append('%s: type — одно из %s' % (имя_, ', '.join(ТИПЫ_ПОЛЯ)))
+        if з.get('completeness') is not None and з.get('completeness') not in ('complete', 'incomplete'):
+            ош.append('%s: completeness — complete или incomplete' % имя_)
+        лишнее = set(з) - {'state', 'value', 'completeness', 'type', 'provenance', 'note'}
+        if лишнее:
+            ош.append('%s: лишние ключи %s' % (имя_, ', '.join(sorted(лишнее))))
+    return ош
+
+
+def значение_словами(з):
+    if not isinstance(з, dict):
+        return ', '.join(map(str, з)) if isinstance(з, list) else str(з)
+    с, v = з.get('state'), з.get('value')
+    if с == 'unknown':
+        return 'не знаю'
+    if с == 'not_applicable':
+        return 'не применимо'
+    if с == 'false' or v is False:
+        return 'нет'
+    if v is True or v is None:
+        return 'да'
+    return ', '.join(map(str, v)) if isinstance(v, list) else str(v)
+
+
+def подпись_поля(имя_, поля, вопросы=None):
+    м = поля.get(имя_) or {}
+    return м.get('подпись') or м.get('вопрос') or (вопросы or {}).get(имя_) or 'условие «%s»' % имя_
+
+
+def профиль_словами(п, сн, вопросы=None):
+    поля = поля_базы(сн)
+    стр = ['— изменение: «%s»' % п['product_name']] if п.get('product_name') else []
+    стр.append('— это %s' % ТИПЫ_ИЗМЕНЕНИЯ.get(п.get('product_type'), 'не названо: новый продукт или доработка'))
+    стр.append('— сейчас: %s' % этап_словами(п.get('stage') or п.get('ppp_stage'), сн))
+    for код, v in sorted((п.get('stage_meta') or {}).items()):
+        if isinstance(v, dict) and v.get('state') == 'planned':
+            стр.append('— следующие ворота: %s' % этап_словами(код, сн))
+    событие = п.get('event') or п.get('target_event')
+    if событие:
+        стр.append('— событие: %s' % СОБЫТИЯ.get(событие, событие))
+    if п.get('audience'):
+        стр.append('— для кого: %s' % АУДИТОРИИ.get(п['audience'], п['audience']))
+    for имя_, з in sorted((п.get('fields') or {}).items(), key=lambda x: подпись_поля(x[0], поля, вопросы)):
+        из_текста = isinstance(з, dict) and з.get('provenance') != 'user_explicit' and з.get('state') != 'unknown'
+        стр.append('— %s — %s%s' % (подпись_поля(имя_, поля, вопросы).rstrip('?'), значение_словами(з),
+                                    ' (так понял из спецификации — проверьте)' if из_текста else ''))
+    return '\n'.join(стр)
+
+
+def вопрос_профиля(п, сн, вопросы=None):
+    return ('Чтобы назвать требования согласований, я описал изменение так:\n%s\n\nЕсли всё так — ответьте «да», и я '
+            'добавлю в спецификацию, что и у кого согласовать. Если что-то не так — скажите что. Решить позже — скажите '
+            '«потом».' % профиль_словами(п, сн, вопросы))
+
+
+def затем_профиль(change):
+    return ('Жди ответа человека. Если он назвал правку — переведи её в ответы и передай программе: %s; ответы — JSON '
+            '{"поле": "да | нет | не знаю | вариант"}, верх описания — ключами stage, event, product_type, audience. '
+            'Программа покажет описание снова. Любой другой ответ («да», «дальше», «потом») — его слова дословно, без '
+            'файла: %s. Согласие ли это, решит программа.' % (вызов_route('answers', change),
+                                                               вызов_route('confirm', change)))
+
+
+def спросить_по_профилю(change, м, сн):
+    """Вопросы навыка, которые ещё не задавали (вопрос — один раз), или — если их нет — описание целиком на «да»."""
+    п = прочитать_json(файл_согл(change, 'профиль.json'))
+    qs = вызвать(м, 'route', 'questions', '--profile', файл_согл(change, 'профиль.json'), *арг_снимка(м))
+    учёт = прочитать_если_есть(файл_согл(change, 'вопросы.json')) or {'спрошено': [], 'тексты': {}}
+    новые = [q for q in qs.get('questions') or [] if isinstance(q, dict) and q.get('kind') in ('critical', 'open', 'new')
+             and q.get('field') not in учёт['спрошено']]
+    for q in qs.get('questions') or []:
+        if isinstance(q, dict) and q.get('field'):
+            учёт['тексты'][q['field']] = q.get('label') or q.get('text')
+    if новые:
+        учёт['спрошено'] += [q['field'] for q in новые]
+        учёт['профиль_спрошен'] = None
+        записать_json(файл_согл(change, 'вопросы.json'), учёт)
+        стр = []
+        for i, q in enumerate(новые, 1):
+            варианты = q.get('options')
+            текст = ВОПРОСЫ_ВЕРХА.get(q['field']) if q.get('kind') == 'critical' else None
+            стр.append('%d. %s%s' % (i, текст or q.get('text') or q.get('label'),
+                                     ' Варианты: %s.' % ', '.join(map(str, варианты)) if варианты and not текст else ''))
+        поля_модели = '; '.join('%d — %s' % (i, q['field']) for i, q in enumerate(новые, 1))
+        return ответ(0, 'ASK', спроси(
+            'Чтобы назвать требования согласований, ответьте, пожалуйста, на несколько вопросов об изменении. '
+            'Можно отвечать «не знаю».\n%s' % '\n'.join(стр),
+            'Жди ответа человека. Его ответы переведи в JSON {"поле": "да | нет | не знаю | вариант"} и передай '
+            'программе через стандартный ввод, без файла: %s. Поля по номерам вопросов: %s (этап — ключом stage, '
+            'кодом S07…; событие — event: %s; для кого — audience: %s). Только то, что он сказал; на что не ответил — не '
+            'пиши, второй раз программа не спросит. Ответ «потом» или «не нужно» — его слова дословно: %s.'
+            % (вызов_route('answers', change), поля_модели, ', '.join(СОБЫТИЯ), ', '.join(АУДИТОРИИ),
+               вызов_route('confirm', change))))
+    учёт['профиль_спрошен'] = хэш_профиля(п)
+    записать_json(файл_согл(change, 'вопросы.json'), учёт)
+    return ответ(0, 'ASK', спроси(вопрос_профиля(п, сн, учёт['тексты']), затем_профиль(change)))
+
+
+def причина_словами(t, поля):
+    """Причина «уточнить» из разбора навыка — словами, без кодов правил и полей."""
+    if t.get('fields'):
+        return 'нет ответа на %s' % '; '.join('«%s»' % ((поля.get(f) or {}).get('вопрос') or подпись_поля(f, поля))
+                                              for f in t['fields'])
+    р = str(t.get('reason') or '')
+    if р.startswith('конфликт'):
+        return 'в базе противоречат друг другу правила этого подразделения'
+    if р.startswith('нет сработавших правил'):
+        return 'в базе нет правила для такого изменения — нужно ли согласование, спросить у подразделения'
+    if 'не утвержден' in р:
+        return 'основание в базе ещё не утверждено владельцем знаний'
+    return re.sub(r'\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b', '', р).strip(' :,') or 'причина в базе не названа'
+
+
+def срок_словами(sla):
+    """(текст, характер): «10 рабочих дней — норма, отсчёт — с …»; характер — норма | ориентир | неизвестно."""
+    if not isinstance(sla, dict) or sla.get('duration_max') is None:
+        return 'неизвестно', 'неизвестно'
+    мин, макс = sla.get('duration_min'), sla.get('duration_max')
+    число = '%s–%s' % (мин, макс) if мин not in (None, макс) else '%s' % макс
+    try:
+        n = int(макс)
+        форма = 0 if n % 10 == 1 and n % 100 != 11 else 1 if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else 2
+    except (TypeError, ValueError):
+        форма = 2
+    единицы = {'business_days': ('рабочий день', 'рабочих дня', 'рабочих дней'),
+               'calendar_days': ('календарный день', 'календарных дня', 'календарных дней'),
+               'hours': ('час', 'часа', 'часов')}.get(sla.get('unit'))
+    if not единицы:
+        return 'неизвестно', 'неизвестно'
+    характер = ХАРАКТЕР_СРОКА.get(sla.get('nature'), 'неизвестно')
+    текст = '%s %s — %s' % (число, единицы[форма], характер if характер != 'неизвестно' else 'характер срока неизвестен')
+    if sla.get('clock_start'):
+        текст += ', отсчёт — с %s' % sla['clock_start']
+    return текст, характер
+
+
+def пункт_маршрута(s, имя_, корзина, сн):
+    основания_базы = {e.get('statement_id'): e for e in (сн or {}).get('evidence') or [] if isinstance(e, dict)}
+    источники = {x.get('source_id'): x.get('title') for x in (сн or {}).get('sources') or [] if isinstance(x, dict)}
+    основания, видел = [], set()
+    for e in [e for r in s.get('reasons') or [] for e in r.get('evidence') or []] + \
+            [основания_базы[x] for x in s.get('evidence') or [] if x in основания_базы]:
+        if isinstance(e, dict) and e.get('statement_id') not in видел:
+            видел.add(e.get('statement_id'))
+            основания.append({'утверждение': e.get('statement'), 'цитата': e.get('quote'),
+                              # код источника человеку не показываем (проверка Кими 6.5): нет названия — так и сказать
+                              'источник': источники.get(e.get('source_id')) or 'название источника в базе не найдено',
+                              'где': e.get('locator'), 'утверждено': e.get('status') == 'approved'})
+    срок, характер = срок_словами(s.get('sla'))
+    блок = s.get('blocking')
+    блок = {True: 'true', False: 'false'}.get(блок, блок) if блок in (True, False, 'true', 'false') else 'unknown'
+    return {'этап_id': s.get('id'), 'подразделение': имя_, 'что': s.get('title') or 'согласование',
+            'итог': s.get('outcome'), 'вид': ВИДЫ_РЕШЕНИЯ.get(s.get('decision_kind'), 'решение подразделения'),
+            'когда': КОГДА[корзина], 'этап_процесса': s.get('ppp_stage'),
+            'этап_словами': этап_словами(s.get('ppp_stage'), сн), 'блокирует': блок,
+            'пакет': [a.get('title') for a in s.get('artifacts_detail') or [] if isinstance(a, dict) and a.get('title')],
+            'основания': основания, 'срок': срок, 'характер_срока': характер, 'условие': s.get('entry_condition'),
+            'черновое': bool(s.get('flag')) or not основания or not all(о['утверждено'] for о in основания)}
+
+
+def собрать_согласования(маршрут, сн):
+    """route.json (+ снимок) → итог для спецификации и дерева: пункты, порядок, «уточнить», «не нужно»."""
+    имена = {p.get('partner_id'): p.get('display_name') for p in (сн or {}).get('partners') or [] if isinstance(p, dict)}
+    поля = поля_базы(сн)
+    пробелы = {g.get('id'): g for g in (сн or {}).get('gaps') or [] if isinstance(g, dict)}
+    пункты, уточнить, не_нужны, дальше = [], [], [], 0
+    for d in маршрут.get('decisions') or []:
+        имя_ = d.get('display_name') or имена.get(d.get('partner_id')) or 'подразделение'
+        реш, этапы = d.get('decision'), d.get('stages') or {}
+        if реш == 'not_required':
+            не_нужны.append(имя_)
+            continue
+        if реш == 'unsupported':
+            уточнить.append({'подразделение': имя_, 'причина': 'в базе нет данных о согласованиях этого подразделения'})
+            continue
+        флаги = {s.get('id'): s.get('flag') for к in этапы.values() for s in к or [] if isinstance(s, dict)}
+        for корзина in ('required_now', 'before_target_gate'):
+            пункты += [пункт_маршрута(s, имя_, корзина, сн) for s in этапы.get(корзина) or [] if isinstance(s, dict)]
+        дальше += len(этапы.get('future_reference') or [])
+        if реш == 'needs_triage':
+            for t in d.get('triage') or []:
+                # «основание не утверждено» у этапа маршрута — уже пометка «по черновой базе» на самом пункте
+                if флаги.get(t.get('target')) and t.get('reason') == флаги[t.get('target')]:
+                    continue
+                уточнить.append({'подразделение': имя_, 'причина': причина_словами(t, поля)})
+            if (d.get('coverage') or {}).get('status') in ('needs_review', 'unsupported'):
+                уточнить.append({'подразделение': имя_,
+                                 'причина': 'ответы подразделения ещё не проверены владельцем знаний'})
+        for gid in d.get('gaps') or []:
+            g = пробелы.get(gid)
+            if g and g.get('status', 'open') == 'open' and g.get('question'):
+                уточнить.append({'подразделение': имя_, 'причина': g['question']})
+    порядок_когда = {'сейчас': 0, 'до следующих ворот': 1}
+    пункты.sort(key=lambda p: (int(re.sub(r'\D', '', str(p['этап_процесса'] or '')) or 99),
+                               порядок_когда.get(p['когда'], 2), p['подразделение'], p['что']))
+    for i, p in enumerate(пункты, 1):
+        p['id'] = 'SOGL-%d' % i
+    ид = {p['этап_id']: p['id'] for p in пункты}
+    порядок = [{'до': ид[x.get('from_stage')], 'после': ид[x.get('to_stage')], 'связь': x.get('relation'),
+                'подтверждено': bool(x.get('confirmed'))}
+               for x in (сн or {}).get('dependencies') or [] if isinstance(x, dict)
+               and x.get('from_stage') in ид and x.get('to_stage') in ид
+               and x.get('relation') in ('finish_before_start', 'information_required', 'parallel_allowed')]
+    видел, уточнить_ = set(), []
+    for u in уточнить:
+        if (u['подразделение'], u['причина']) not in видел:
+            видел.add((u['подразделение'], u['причина']))
+            уточнить_.append(u)
+    return {'дата': маршрут.get('as_of'), 'статус': маршрут.get('route_status'), 'причина': маршрут.get('reason'),
+            'маршрут': маршрут.get('route_hash'), 'пункты': пункты, 'порядок': порядок,
+            'порядок_подтверждён': bool(порядок) and all(x['подтверждено'] for x in порядок),
+            'уточнить': уточнить_, 'не_нужны': не_нужны, 'дальше': дальше,
+            'черновая': any(p['черновое'] for p in пункты)}
+
+
+def основание_словами(о):
+    т = '«%s»' % о['утверждение'] if о.get('утверждение') else 'утверждение не названо'
+    if о.get('цитата'):
+        т += '; цитата: «%s»' % о['цитата']
+    return т + '; источник: %s%s' % (о.get('источник') or 'не назван', ', %s' % о['где'] if о.get('где') else '')
+
+
+def связь_словами(x, по_ид):
+    до, после = по_ид[x['до']], по_ид[x['после']]
+    а, б = '«%s» (%s)' % (до['что'], до['подразделение']), '«%s» (%s)' % (после['что'], после['подразделение'])
+    т = {'finish_before_start': '%s начинается после того, как закончено %s' % (б, а),
+         'information_required': 'для %s нужны сведения из %s' % (б, а),
+         'parallel_allowed': '%s и %s можно вести параллельно' % (а, б)}[x['связь']]
+    return т + ('' if x['подтверждено'] else ' — %s' % ЧЕРНОВАЯ)
+
+
+def раздел_спецификации(и):
+    """Раздел «Требования согласований» спецификации — для людей: без кодов этапов, правил и подразделений."""
+    стр = ['## Требования согласований', '',
+           'Предварительный маршрут на %s: что и у кого согласовать для этого изменения. Это не согласование и не '
+           'разрешение на запуск.' % дата_людям(и.get('дата'))]
+    if и.get('черновая'):
+        стр += ['', '> %s: часть оснований ещё не утверждена владельцами знаний — такие пункты помечены.'
+                % ЧЕРНОВАЯ.capitalize()]
+    if и.get('статус') == 'insufficient_context':
+        стр += ['', '### Уточнить', '', '- Маршрут не рассчитан — уточнить: %s.'
+                % (и.get('причина') or 'описание изменения')]
+        return '\n'.join(стр) + '\n'
+    по_ид = {p['id']: p for p in и['пункты']}
+    if и['пункты']:
+        стр += ['', '### Что согласовать']
+    for n, p in enumerate(и['пункты'], 1):
+        стр += ['', '#### %d. %s — %s' % (n, p['подразделение'], p['что']), '',
+                '- Что согласовать: %s%s.' % (p['что'], '; итог — %s' % p['итог'] if p.get('итог') else ''),
+                '- У кого: %s.' % p['подразделение'],
+                '- Вид решения: %s.' % p['вид'],
+                '- Когда: %s, %s.' % (p['когда'], p['этап_словами']),
+                '- Блокирует следующий этап: %s.' % БЛОКИРУЕТ[p['блокирует']],
+                '- Пакет документов: %s.' % ('; '.join(p['пакет']) if p['пакет'] else 'в базе не назван')]
+        if p.get('условие'):
+            стр.append('- Условие подачи: %s.' % p['условие'])
+        стр += ['- Основание: %s.' % основание_словами(о) for о in p['основания']] or ['- Основание: в базе не указано.']
+        стр.append('- Срок: %s.' % p['срок'])
+        if p['черновое']:
+            стр.append('- %s.' % ЧЕРНОВАЯ.capitalize())
+    if и['пункты']:
+        стр += ['', '### Порядок', '']
+        стр += ['- %s.' % связь_словами(x, по_ид) for x in и['порядок']]
+        связанные = {x['до'] for x in и['порядок']} | {x['после'] for x in и['порядок']}
+        if not и['порядок_подтверждён'] or len(связанные) < len(и['пункты']):
+            стр.append('- Порядок %sне подтверждён: идём по этапам продуктового процесса, сначала то, что нужно сейчас.'
+                       % ('остальных ' if и['порядок'] else ''))
+    if и['уточнить']:
+        стр += ['', '### Уточнить', '']
+        стр += ['- %s — уточнить: %s.' % (u['подразделение'], u['причина'].rstrip('.')) for u in и['уточнить']]
+    if и['не_нужны']:
+        стр += ['', '### Не требуется', '', '- %s.' % ', '.join(и['не_нужны'])]
+    if not и['пункты'] and not и['уточнить']:
+        стр += ['', 'По базе согласований этому изменению согласования не нужны.']
+    if и.get('дальше'):
+        стр += ['', 'Дальше по продуктовому процессу понадобятся ещё согласования (%d) — в эту спецификацию они не '
+                'входят.' % и['дальше']]
+    return '\n'.join(стр) + '\n'
+
+
+РХ_РАЗДЕЛ_СОГЛ = re.compile(r'(?ms)^## Требования согласований\n.*?(?=^## |\Z)')
+
+
+def файл_для_раздела(change):
+    """В какой файл спецификации прогона писать раздел: документ прогона; у OpenSpec — предложение изменения (раздел
+    вне формата требований не ломает его проверку); у своего образца — первый файл с требованиями FR-…"""
+    файлы = файлы_спеки(change)
+    for имя_ in ('спецификация.md', 'proposal.md'):
+        for ф in файлы:
+            if os.path.basename(ф) == имя_:
+                return ф
+    for ф in файлы:
+        if ф.endswith('.md'):
+            with open(ф, encoding='utf-8', errors='replace') as f:
+                if РХ_FR.search(f.read()):
+                    return ф
+    return None
+
+
+def вписать_раздел(change, текст):
+    """Раздел в спецификацию прогона (и в её копию в «Документах»): прежний раздел заменяется, иначе — в конец."""
+    ф = файл_для_раздела(change)
+    if not ф:
+        return None
+    записано = прочитать_если_есть(os.path.join(папка_прогона(change), ЗАПИСАНО)) or {}
+    копия = записано.get('копия')
+    for п in [ф] + ([копия] if isinstance(копия, str) and os.path.isfile(копия) else []):
+        with open(п, encoding='utf-8') as f:
+            было = f.read()
+        стало = РХ_РАЗДЕЛ_СОГЛ.sub(lambda _: текст + '\n', было, count=1) if РХ_РАЗДЕЛ_СОГЛ.search(было) else \
+            было.rstrip() + '\n\n' + текст
+        with open(п, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(стало.rstrip() + '\n')
+    return ф
+
+
+def с_согласованиями(д):
+    """Дерево с узлами-согласованиями из итога маршрута прогона (их ставит программа, не модель). Исходный словарь
+    не меняется; без маршрута — как есть."""
+    if not isinstance(д, dict) or not isinstance(д.get('change_id'), str) or not CHANGE_ID.match(д['change_id']):
+        return д
+    и = итог_согласований(д['change_id'])
+    if not и or not и.get('пункты'):
+        return д
+    д = dict(д)
+    по_ид = {p['id']: p for p in и['пункты']}
+    д[СОГЛАСОВАНИЯ] = [{
+        'id': p['id'], 'type': 'approval', 'title': p['что'], 'partner': p['подразделение'],
+        'ppp_stage': p['этап_процесса'], 'phase': p['когда'], 'kind': p['вид'], 'blocking': p['блокирует'],
+        'package': p['пакет'], 'due': p['срок'],
+        'source': '; '.join(основание_словами(о) for о in p['основания']) or 'в базе не указано',
+        'draft': p['черновое'],
+        'after': [{'id': x['до'], 'relation': x['связь'], 'confirmed': x['подтверждено']}
+                  for x in и['порядок'] if x['после'] == p['id'] and x['до'] in по_ид]} for p in и['пункты']]
+    д['_согласования_программы'] = True
+    return д
+
+
+def проверить_согласования(д):
+    согл = д.get(СОГЛАСОВАНИЯ)
+    if согл is None:
+        return []
+    if not д.get('_согласования_программы'):
+        return ['approvals в дерево ставит программа из требований согласований прогона — убери блок из файла']
+    ош, ид = [], set()
+    for a in согл:
+        if a['id'] in ид:
+            ош.append('повтор id согласования %s' % a['id'])
+        ид.add(a['id'])
+        if a.get('blocking') not in ('true', 'false', 'unknown'):
+            ош.append('%s: blocking — true, false или unknown' % a['id'])
+    for a in согл:
+        for x in a.get('after') or []:
+            if x.get('id') not in ид:
+                ош.append('%s: порядок ссылается на неизвестное согласование %s' % (a['id'], x.get('id')))
+    return ош
+
+
+def согласования_словами(д):
+    """Согласования на экране дерева — коротко, строка на согласование: пакет и основание — в спецификации."""
+    согл = д.get(СОГЛАСОВАНИЯ) if isinstance(д, dict) else None
+    if not согл:
+        return []
+    по_ид = {a['id']: a for a in согл}
+    держит = {'true': 'держит следующий этап', 'false': 'следующий этап не держит',
+              'unknown': 'держит ли следующий этап — неизвестно'}
+    подтверждён = any(a.get('after') for a in согл) and \
+        all(x.get('confirmed') for a in согл for x in a.get('after') or [])
+    стр = ['', 'Согласования%s:' % ('' if подтверждён else ' (порядок не подтверждён — по этапам продуктового процесса)')]
+    for a in согл:
+        после = ['после «%s»' % по_ид[x['id']]['title'] for x in a.get('after') or []
+                 if x.get('relation') == 'finish_before_start' and x.get('id') in по_ид]
+        стр.append('— %s: %s — %s; %s%s; срок — %s%s' % (
+            a['partner'], a['title'], a['phase'], держит.get(a.get('blocking'), держит['unknown']),
+            ''.join('; ' + x for x in после), a.get('due') or 'неизвестно', '; ' + ЧЕРНОВАЯ if a.get('draft') else ''))
+    return стр
+
+
+def согласования_постановки(д):
+    """Раздел постановки: согласования из подтверждённого дерева. В файл импорта они не идут: там обещания людей,
+    их читает регулярный менеджмент."""
+    согл = д.get(СОГЛАСОВАНИЯ) if isinstance(д, dict) else None
+    if not согл:
+        return []
+    по_ид = {a['id']: a for a in согл}
+    md = ['', '## Согласования', '',
+          'Из требований согласований спецификации. Блокирующее согласование держит следующий этап продуктового '
+          'процесса. Пакет документов и основания — в спецификации.', '',
+          '| № | Подразделение | Что согласовать | Когда | Держит следующий этап | Срок | После | Основание |',
+          '|---|---|---|---|---|---|---|---|']
+    for a in согл:
+        md.append('| %s | %s | %s | %s | %s | %s | %s | %s |' % tuple(str(x).replace('|', '/') for x in (
+            a['id'], a['partner'], a['title'], a['phase'],
+            {'true': 'да', 'false': 'нет'}.get(a.get('blocking'), 'неизвестно'), a.get('due') or 'неизвестно',
+            ', '.join('«%s»' % по_ид[x['id']]['title'] for x in a.get('after') or [] if x.get('id') in по_ид) or '—',
+            (ЧЕРНОВАЯ + ': ' if a.get('draft') else '') + (a.get('source') or ''))))
+    return md
+
+
+def сводка_людям(и, изменения=''):
+    стр = []
+    if и.get('статус') == 'insufficient_context':
+        стр.append('Требования согласований пока не рассчитать: %s.' % (и.get('причина') or 'не хватает описания'))
+    elif not и['пункты'] and not и['уточнить']:
+        стр.append('По базе согласований этому изменению согласования не нужны — так и записал в спецификацию.')
+    else:
+        у = {}
+        for p in и['пункты']:
+            у[p['подразделение']] = у.get(p['подразделение'], 0) + 1
+        стр.append('Требования согласований записал в спецификацию отдельным разделом.')
+        if и['пункты']:
+            стр.append('Согласовать — %d: %s; держат следующий этап — %d.' % (
+                len(и['пункты']), ', '.join('%s — %d' % x for x in у.items()),
+                sum(1 for p in и['пункты'] if p['блокирует'] == 'true')))
+        if и['уточнить']:
+            стр.append('Уточнить — %d: %s.' % (len(и['уточнить']), ', '.join(
+                sorted({u['подразделение'] for u in и['уточнить']}))))
+        if и.get('черновая'):
+            стр.append('Это предварительный маршрут по черновой базе: часть оснований ещё не утверждена владельцами, '
+                       'такие пункты помечены «%s». Это не согласование и не разрешение на запуск.' % ЧЕРНОВАЯ)
+        else:
+            стр.append('Это предварительный маршрут, а не согласование и не разрешение на запуск.')
+    if изменения:
+        стр += ['', изменения]
+    return '\n'.join(стр)
+
+
+def разница_словами(р, имена):
+    """Ответ `route diff` навыка → что добавилось и ушло, словами."""
+    def кто(pid):
+        return имена.get(pid) or 'подразделение'
+    стр = []
+    if р.get('added_stages'):
+        стр.append('Добавилось: %s.' % '; '.join('«%s» — %s' % (x.get('title'), кто(x.get('partner')))
+                                                 for x in р['added_stages']))
+    if р.get('removed_stages'):
+        стр.append('Ушло: %s.' % '; '.join('«%s» — %s' % (x.get('title'), кто(x.get('partner')))
+                                           for x in р['removed_stages']))
+    if р.get('moved_stages'):
+        стр.append('Сдвинулось: %s.' % '; '.join('было «%s», стало «%s»' % (
+            КОГДА.get(x.get('from'), x.get('from')), КОГДА.get(x.get('to'), x.get('to'))) for x in р['moved_stages']))
+    if р.get('decision_changes'):
+        стр.append('Решения подразделений: %s.' % '; '.join('%s — было «%s», стало «%s»' % (
+            кто(x.get('partner')), РЕШЕНИЯ_СЛОВАМИ.get(x.get('before'), x.get('before')),
+            РЕШЕНИЯ_СЛОВАМИ.get(x.get('after'), x.get('after'))) for x in р['decision_changes']))
+    return ('С прошлого раза в согласованиях изменилось. ' + ' '.join(стр)) if стр else \
+        'С прошлого раза требования согласований не изменились.'
+
+
+def построить(change, м, сн):
+    """Маршрут по подтверждённому профилю → итог, раздел спецификации, что изменилось. Текст человеку."""
+    профиль_ = файл_согл(change, 'профиль.json')
+    куда = os.path.join(папка_согласований(change), 'маршрут')
+    вызвать(м, 'route', 'build', '--profile', профиль_, *арг_снимка(м), '--out-dir', куда, '--no-contacts')
+    маршрут_ = прочитать_json(os.path.join(куда, 'route.json'))
+    и = собрать_согласования(маршрут_, сн)
+    имена = {p.get('partner_id'): p.get('display_name') for p in (сн or {}).get('partners') or [] if isinstance(p, dict)}
+    имена.update({d.get('partner_id'): d.get('display_name') for d in маршрут_.get('decisions') or []})
+    прежний = файл_согл(change, 'профиль-прежний.json')
+    изменения = ''
+    if os.path.isfile(прежний) and хэш_профиля(прочитать_json(прежний)) != хэш_профиля(прочитать_json(профиль_)):
+        изменения = разница_словами(вызвать(м, 'route', 'diff', '--profile', профиль_, '--old-profile', прежний,
+                                            *арг_снимка(м)), имена)
+    записать_json(файл_согл(change, 'итог.json'), и)
+    shutil.copyfile(профиль_, прежний)
+    if os.path.isfile(файл_согл(change, 'пропуск.json')):
+        os.remove(файл_согл(change, 'пропуск.json'))
+    вписать_раздел(change, раздел_спецификации(и))
+    return сводка_людям(и, изменения)
+
+
+ЗАТЕМ_ДЕРЕВО = ('Дальше — дерево задач, если человек просил задачи: согласования программа сама поставит в дерево '
+                '(%s tree <decomposition.json>); если не просил — спроси, раскладывать ли спецификацию на задачи. '
+                'Если дерево уже было подтверждено — спецификация изменилась, программа спросит о нём заново.')
+
+
+def сбой_маршрутизатора(change, e):
+    """Навык не ответил: человеку — словами, модели — подробность; шаг отложен, дерево и постановка идут без него."""
+    записать_json(файл_согл(change, 'пропуск.json'), {'причина': 'сбой', 'код': e.код, 'дата': дата()})
+    почему = {4: 'база согласований не найдена', 2: 'база согласований не приняла описание изменения'}.get(
+        e.код, 'программа согласований не ответила')
+    return ответ(10, 'ROUTERFAIL', скажи(
+        'Требования согласований сейчас получить не удалось: %s. Спецификацию и задачи это не задерживает — продолжаем '
+        'без них; когда база будет доступна, раздел можно добавить.' % почему,
+        'Подробность для того, кто ставил набор (человеку не пересказывай): код %s — %s. ' % (e.код, e.подробно) +
+        ЗАТЕМ_ДЕРЕВО % команда()))
+
+
+def ответ_на_профиль(слова):
+    """Слова человека на описание изменения → да | потом | правка | нет_да. «Да», «верно» — согласие."""
+    т = str(слова or '').strip()
+    голые = [голо(x) for x in re.split(r'[.,;!\n]+', т) if x.strip()]
+    рх_да = re.compile(r'^(?:да|верно|все верно|все так|так|подтверждаю|согласен|согласна)'
+                       r'(?:\s+(?:да|верно|все|так|подтверждаю))*$')
+    да = '?' not in т and any(рх_да.match(x) for x in голые) and \
+        not any(РХ_ОГОВОРКА.match(x) for x in голые if not рх_да.match(x))
+    if да:
+        return 'да'
+    if РХ_ПОТОМ.search(голо(т)) or re.search(r'(?<![\w])не нужн\w*(?![\w])', голо(т)):
+        return 'потом'
+    return 'правка' if РХ_ПРАВКА.search(голо(т)) else 'нет_да'
+
+
+def вызов_route(что, change):
+    return {'profile': "%s route profile %s - <<'PROFIL', следом JSON черновика, последней строкой PROFIL",
+            'answers': "%s route answers %s - <<'OTVETY', следом JSON ответов, последней строкой OTVETY",
+            'confirm': "%s route confirm %s words=- <<'OTVET', следом слова человека, последней строкой OTVET"
+            }[что] % (команда(), change)
+
+
+def применить_ответы(м, профиль_, ответы):
+    """Ответы человека — в профиль самим навыком (его profile apply ставит им происхождение «слова человека»): через
+    временный файл вне рабочей папки, который тут же удаляется."""
+    врем = tempfile.mkdtemp(prefix='specgate-')
+    try:
+        ф = os.path.join(врем, 'answers.json')
+        записать_json(ф, ответы)
+        вызвать(м, 'profile', 'apply', '--profile', профиль_, '--answers', ф, *арг_снимка(м))
+    finally:
+        shutil.rmtree(врем, ignore_errors=True)
+
+
+def маршрут_ответы(change, м, сн, профиль_, ответы):
+    if not isinstance(ответы, dict):
+        raise Отказ(10, 'BADJSON', 'ответы — объект {"поле": "да | нет | не знаю | вариант"}')
+    п = прочитать_json(профиль_)
+    верх = {ВЕРХ_ПРОФИЛЯ[k]: v for k, v in ответы.items() if k in ВЕРХ_ПРОФИЛЯ}
+    поля = {k: v for k, v in ответы.items() if k not in ВЕРХ_ПРОФИЛЯ}
+    учёт = прочитать_если_есть(файл_согл(change, 'вопросы.json')) or {}
+    известные = set(поля_базы(сн)) | set(п.get('fields') or {}) | set(учёт.get('спрошено') or [])
+    чужие = [k for k in поля if k not in известные]
+    if чужие:
+        raise Отказ(10, 'FIELDS', 'таких вопросов не было: %s. Ответы — только по полям вопросов программы; ничего '
+                    'не записано.' % ', '.join(чужие))
+    for k, v in поля.items():
+        if not isinstance(v, (str, bool, list)) and not (isinstance(v, dict) and 'state' in v):
+            raise Отказ(10, 'BADJSON', '%s: ответ — «да», «нет», «не знаю», вариант или список' % k)
+    if верх:
+        for k, старое in (('stage', 'ppp_stage'), ('event', 'target_event')):
+            if k in верх:
+                п.pop(старое, None)
+        п.update(верх)
+        ош = проверить_профиль(dict(п, fields={}), сн)
+        if ош:
+            raise Отказ(10, 'PROFILE', 'ответы не прошли проверку, ничего не записано:\n- ' + '\n- '.join(ош))
+        записать_json(профиль_, п)
+    if поля:
+        try:
+            применить_ответы(м, профиль_, поля)
+        except СбойМаршрутизатора as e:
+            if e.код == 2:
+                raise Отказ(10, 'ANSWERS', 'навык не принял ответы по полям: %s. %sПоправь значения (варианты — из '
+                            'вопроса) и передай снова только их.' % (e.подробно, 'Ответы об этапе, событии, виде '
+                            'изменения и для кого — уже записаны, их не переспрашивай. ' if верх else 'Ничего не записано. '))
+            raise
+    if os.path.isfile(файл_согл(change, 'подтверждение.json')):
+        os.remove(файл_согл(change, 'подтверждение.json'))
+    return спросить_по_профилю(change, м, сн)
+
+
+def маршрут_согласие(change, м, сн, профиль_, слова):
+    if РХ_НЕ_ЕГО.search(слова):
+        raise Отказ(10, 'NOTHIS', 'в ответе — пересказ о человеке («%s»), а не его слова. Передай его ответ дословно.'
+                    % слова[:80])
+    п = прочитать_json(профиль_)
+    учёт = прочитать_если_есть(файл_согл(change, 'вопросы.json')) or {}
+    исход = ответ_на_профиль(слова)
+    if исход == 'потом':
+        записать_json(файл_согл(change, 'пропуск.json'), {'причина': 'человек отложил', 'дата': дата()})
+        return ответ(0, 'LATER', скажи('Хорошо, требования согласований пока не добавляю. Спецификация и задачи — без '
+                                       'них; когда решите, скажите, и я их добавлю.', ЗАТЕМ_ДЕРЕВО % команда()))
+    if учёт.get('профиль_спрошен') != хэш_профиля(п):     # описание ещё не показано или изменилось после показа
+        return спросить_по_профилю(change, м, сн)
+    if исход == 'правка':
+        return ответ(0, 'FIX', работа(
+            'человек не подтвердил описание, его слова: «%s». Если он назвал правку — переведи её в ответы: %s '
+            '(программа покажет описание снова); если не назвал — спроси его одним вопросом, что поправить. Маршрут не '
+            'строится.' % (слова[:300], вызов_route('answers', change))))
+    if исход == 'нет_да':
+        return ответ(0, 'ASK', спроси('Ваш ответ «%s» — не «да», поэтому требования согласований пока не строю. %s'
+                                     % (слова[:80], вопрос_профиля(п, сн, учёт.get('тексты'))), затем_профиль(change)))
+    # «да» на показанное описание: то, что понято из текста, человек подтвердил — его словами, через навык
+    из_текста = {k: {'state': v.get('state'), 'value': v.get('value')} for k, v in (п.get('fields') or {}).items()
+                 if isinstance(v, dict) and v.get('provenance') != 'user_explicit' and v.get('state') != 'unknown'}
+    if из_текста:
+        применить_ответы(м, профиль_, из_текста)
+    записать_json(файл_согл(change, 'подтверждение.json'), {
+        'хэш': хэш_профиля(прочитать_json(профиль_)), 'слова': слова[:300], 'дата': дата()})
+    return ответ(0, 'OK', скажи(построить(change, м, сн), ЗАТЕМ_ДЕРЕВО % команда()))
+
+
+def команда_route(арг):
+    if len(арг) < 2 or арг[0] not in ('profile', 'answers', 'confirm', 'build') or not CHANGE_ID.match(арг[1]):
+        raise Отказ(11, 'USAGE', 'route profile|answers|confirm|build <change-id> …: profile <change-id> - (черновик '
+                    'JSON со стандартного ввода), answers <change-id> - (ответы человека JSON), confirm <change-id> '
+                    'words=- (его слова), build <change-id>')
+    что, change = арг[0], арг[1]
+    м = маршрутизатор()
+    if not м:
+        return ответ(0, 'SKIP', работа('требования согласований в настройках не подключены — шаг пропусти и человеку '
+                                       'о нём не говори.'))
+    if not файлы_спеки(change):
+        return ответ(10, 'NOSPEC', работа('требования согласований пишутся в спецификацию, а её для «%s» ещё нет. '
+                                          'Сначала запиши спецификацию: %s.' % (change, вызов_spec(change))))
+    сн = снимок_базы(м)
+    профиль_ = файл_согл(change, 'профиль.json')
+    try:
+        if что == 'profile':
+            if арг[2:] != ['-']:
+                raise Отказ(11, 'USAGE', 'черновик — через стандартный ввод: %s' % вызов_route('profile', change))
+            try:
+                черновик = json.loads(прочитать_ввод('черновик профиля', вызов_route('profile', change)))
+            except ValueError as e:
+                raise Отказ(10, 'BADJSON', 'черновик профиля — не JSON: %s. Ничего не записано.' % e)
+            ош = проверить_профиль(черновик, сн)
+            if ош:
+                return ответ(10, 'PROFILE', работа('черновик профиля не прошёл проверку, ничего не записано:\n- %s\n\n'
+                                                   'Исправь и передай снова: %s.'
+                                                   % ('\n- '.join(ош), вызов_route('profile', change))))
+            прежний = прочитать_если_есть(профиль_) or {}
+            поля = dict(черновик.get('fields') or {})
+            # ответы человека из прежнего описания остаются, если новый черновик это поле не описывает
+            for k, v in (прежний.get('fields') or {}).items():
+                if k not in поля and isinstance(v, dict) and v.get('provenance') == 'user_explicit':
+                    поля[k] = v
+            черновик['fields'] = поля
+            записать_json(профиль_, черновик)
+            for ф in ('подтверждение.json', 'пропуск.json'):
+                if os.path.isfile(файл_согл(change, ф)):
+                    os.remove(файл_согл(change, ф))
+            return спросить_по_профилю(change, м, сн)
+        if not os.path.isfile(профиль_):
+            return ответ(10, 'NOPROFILE', работа('черновика описания изменения ещё нет. %s'
+                                                 % как_начать_согласования(change)))
+        if что == 'answers':
+            if арг[2:] != ['-']:
+                raise Отказ(11, 'USAGE', 'ответы — через стандартный ввод: %s' % вызов_route('answers', change))
+            try:
+                ответы = json.loads(прочитать_ввод('ответы человека', вызов_route('answers', change)))
+            except ValueError as e:
+                raise Отказ(10, 'BADJSON', 'ответы — не JSON: %s. Ничего не записано.' % e)
+            return маршрут_ответы(change, м, сн, профиль_, ответы)
+        if что == 'confirm':
+            if арг[2:] != ['words=-']:
+                raise Отказ(11, 'USAGE', 'ответ человека — дословно через стандартный ввод: %s'
+                            % вызов_route('confirm', change))
+            слова = прочитать_ввод('ответ человека', вызов_route('confirm', change)).strip()
+            return маршрут_согласие(change, м, сн, профиль_, слова)
+        # build: пересчёт по подтверждённому описанию (например, база обновилась)
+        з = прочитать_если_есть(файл_согл(change, 'подтверждение.json'))
+        if not з or з.get('хэш') != хэш_профиля(прочитать_json(профиль_)):
+            return ответ(10, 'NOTCONFIRMED', работа(
+                'описание изменения человек не подтвердил (или оно изменилось после его «да») — маршрут не строится. '
+                'Покажи описание снова: %s с пустым объектом {}; его ответ — %s.'
+                % (вызов_route('answers', change), вызов_route('confirm', change))))
+        return ответ(0, 'OK', скажи(построить(change, м, сн), ЗАТЕМ_ДЕРЕВО % команда()))
+    except СбойМаршрутизатора as e:
+        return сбой_маршрутизатора(change, e)
+
+
 def main(арг):
     команды = {'format': команда_format, 'spec': команда_spec, 'tree': команда_tree, 'hash': команда_hash, 'approve': команда_approve, 'verify': команда_verify,
-               'lint': команда_lint, 'export': команда_export}
+               'lint': команда_lint, 'export': команда_export, 'route': команда_route}
     if not арг or арг[0] not in команды:
-        return ответ(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: команда — одна из format|spec|tree|hash|approve|verify|lint|export.')
+        return ответ(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: команда — одна из format|spec|tree|hash|approve|verify|lint|export|route.')
     try:
         return команды[арг[0]](арг[1:])
     except Отказ as e:

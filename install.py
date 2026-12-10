@@ -29,6 +29,16 @@ RAB = os.path.dirname(os.path.abspath(__file__))
 PAKET = os.path.join(RAB, 'gm-copilot')
 COWORK = os.path.expanduser(os.path.join('~', '.wsc', 'config'))
 VHOD = 'co-pilot-start'
+NABOR = 'GM Copilot'  # имя набора — сборка меняет его на имя выпуска (Co-CIB, GM Copilot), как и VHOD, и папку пакета
+# Прежние имена собраны из кусков: сборка переименовывает набор во всём тексте установщика, а прежнее должно остаться
+# прежним, иначе установщик не узнает версию, которую обновляет.
+PAKET_6_0 = 'co-' + 'cpo'  # папка пакета банковского набора до Co-CIB (6.0.0.x)
+NAVYKI_6_0 = ('co-' + 'cpo-start', 'co-' + 'cpo-setup')
+# входы наборов, которые могут стоять на одной машине: в общей папке GigaCowork они не должны делить одни слова
+DVERI = {'co-' + 'cpo-start': 'Co-' + 'CPO', 'co-' + 'cib-start': 'Co-' + 'CIB', 'co-pilot-start': 'GM Copilot'}
+SLOVA_DVERI = ('старт', '/старт', 'начать', 'начинаем работу', 'с чего начать', 'что ты умеешь', 'онбординг',
+               'помощь', 'привет')
+METKA = '.nabor.json'  # метка в папке поставленного навыка: какой набор, из какой рабочей папки, какой версии
 # прежние навыки набора: основа конвейера 5.9.0, её примеры модов, имена GM Copilot до 6.0 (их место заняли новые)
 PREZHNIE_NAVYKI = ('co-pilot-conveyor', 'co-pilot-conveyor-mods', 'co-pilot-kb-start', 'co-pilot-kb-context', 'co-pilot-signals-hypotheses', 'co-pilot-research-method', 'co-pilot-base-search', 'co-pilot-interview-review')
 PREZHNIE_AGENTY = ('bz-basis-check', 'bz-doctor', 'bz-graph', 'bz-hyp-dedup', 'bz-layout-scan', 'bz-map-keeper',
@@ -214,17 +224,53 @@ def nash_sled(papka_navyka):
     return False
 
 
-def nash_6(papka_navyka):
-    """Навык GM Copilot 6.x (прежняя установка набора): зовёт программы пакета gm-copilot/backlog/tools."""
+def _pakety_6():
+    """Имена папок пакета, которые носил набор с 6.0: прежнее банковское и нынешнее (у GM Copilot — только своё)."""
+    svoe = os.path.basename(PAKET)
+    return (svoe, PAKET_6_0) if svoe != 'gm-copilot' and svoe != PAKET_6_0 else (svoe,)
+
+
+def nash_6(papka_navyka, rab=None):
+    """Навык набора 6.x (прежняя установка): зовёт программы пакета <пакет>/backlog|portfolio|intent-to-spec;
+    rab — только навык этой рабочей папки."""
+    kuda = '|'.join(re.escape(p) for p in _pakety_6())
+    pref = re.escape(os.path.abspath(rab).replace('\\', '/')) if rab else ''
+    rx = re.compile(pref + r'/(?:%s)/(?:backlog|portfolio|intent-to-spec)/' % kuda, re.I if os.name == 'nt' else 0)
     for k, dd, ff in os.walk(papka_navyka):
         for f in ff:
             try:
                 with open(os.path.join(k, f), encoding='utf-8', errors='replace') as g:
-                    if re.search(r'/gm-copilot/(?:backlog|portfolio|intent-to-spec)/', g.read().replace('\\', '/')):
+                    if rx.search(g.read().replace('\\', '/')):
                         return True
             except OSError:
                 pass
     return False
+
+
+def nash_kist_1(papka_navyka):
+    """Навык «Кисти» 1.x, поставленный руками из её отдельного архива: зовёт tools/kist.py мимо пакета."""
+    s = os.path.join(papka_navyka, 'SKILL.md')
+    try:
+        with open(s, encoding='utf-8', errors='replace') as f:
+            t = f.read()
+    except OSError:
+        return False
+    return 'tools/kist.py' in t and 'backlog/tools/kist.py' not in t.replace('\\', '/')
+
+
+def metka(papka_navyka):
+    """Метка поставленного навыка: {набор, папка, версия} или None (навык без метки — до 6.1 или чужой)."""
+    try:
+        with open(os.path.join(papka_navyka, METKA), encoding='utf-8') as f:
+            m = json.load(f)
+        return m if isinstance(m, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def zhivaya(rab):
+    """В рабочей папке ещё стоит пакет этого набора — его навыки чужие для нашей установки и остаются."""
+    return bool(rab) and any(os.path.isfile(os.path.join(rab, p, 'VERSION')) for p in _pakety_6())
 
 
 NE_VIDNO = '?'
@@ -332,12 +378,34 @@ def postavit_navyki(kuda, python, obshchaya=False, byla_staraya=False, dvizhok_z
     navyki = [x[0] for x in istochniki]
     ostavleny = []
     for imya in snyat:  # навыки мода, которых в его новой версии нет
-        if imya not in navyki and os.path.isdir(os.path.join(kuda, imya)):
-            ubrat(os.path.join(kuda, imya))
+        p = os.path.join(kuda, imya)
+        m = metka(p) if os.path.isdir(p) else None
+        chuzhoy = m is not None and m.get('папка') and not _odna(m['папка'], RAB) and zhivaya(m['папка'])
+        if imya not in navyki and os.path.isdir(p) and not chuzhoy:
+            ubrat(p)
     for imya in sorted(os.listdir(kuda)):  # навыки снятого мода: зовут программы этой папки, которых уже нет
         p = os.path.join(kuda, imya)
         if imya not in navyki and os.path.isdir(p) and not os.path.islink(p) and mertvyy_nash(p):
             ubrat(p)
+    for imya in sorted(os.listdir(kuda)):  # прежние навыки набора, которых в этой версии нет
+        p = os.path.join(kuda, imya)
+        if imya in navyki or not os.path.isdir(p) or os.path.islink(p):
+            continue
+        m = metka(p)
+        if m is not None:  # с 6.1 — по метке: наш и этой папки, или наш, а его установки больше нет
+            papka = str(m.get('папка') or '')
+            nashe = m.get('набор') == NABOR or (m.get('набор') == 'Co-' + 'CPO' and PAKET_6_0 in _pakety_6())
+            if nashe and (not papka or _odna(papka, RAB) or not zhivaya(papka)):
+                ubrat(p)
+        elif nash_6(p, RAB):  # до 6.1, этой рабочей папки (и под прежним именем пакета)
+            ubrat(p)
+        elif obshchaya and nash_6(p) and not zhivaya(hozyain_6(p)):  # другой папки, а её пакета уже нет
+            ubrat(p)
+        elif imya not in PREZHNIE_NAVYKI and nash_sled(p) and put_konveyera(p):  # навык 5.x, чьей поставки больше нет
+            h = hozyain(p)
+            if (h == '' and (not obshchaya or upominaet(p, RAB))) or (h == NE_VIDNO and not obshchaya
+                                                                       and not dvizhok_zdes):
+                ubrat(p)
     for imya in PREZHNIE_NAVYKI:
         p = os.path.join(kuda, imya)
         if not os.path.lexists(p):
@@ -368,7 +436,8 @@ def postavit_navyki(kuda, python, obshchaya=False, byla_staraya=False, dvizhok_z
     uzhe = {x[0] for x in ostavleny}
     for imya, iz, kuski in istochniki:  # папка, файл или ссылка с именем нашего навыка — на её место наш
         p = os.path.join(kuda, imya)
-        if imya not in uzhe and os.path.isdir(p) and not os.path.islink(p) and not nash_sled(p) and not nash_6(p):
+        if imya not in uzhe and os.path.isdir(p) and not os.path.islink(p) and not nash_sled(p) and not nash_6(p) \
+                and metka(p) is None and not nash_kist_1(p):
             ostavleny.append((imya, 'ЗАМЕНЁН навыком GM Copilot с тем же именем — похоже, это был ваш навык: если он '
                                     'нужен, восстановите его под другим именем'))
         ubrat(os.path.join(kuda, imya))
@@ -381,11 +450,92 @@ def postavit_navyki(kuda, python, obshchaya=False, byla_staraya=False, dvizhok_z
                 t = podstavit(ml.otrisovat(g.read(), kuski), python, v)  # куски мода — тоже с путями машины
             with open(os.path.join(v, f), 'w', encoding='utf-8', newline='\n') as g:
                 g.write(t)
+        with open(os.path.join(v, METKA), 'w', encoding='utf-8', newline='\n') as g:
+            json.dump({'набор': NABOR, 'папка': RAB, 'версия': versiya_yadra()}, g, ensure_ascii=False)
+            g.write('\n')
+    razvesti_dveri(kuda)
     return navyki, ostavleny
+
+
+def put_konveyera(papka_navyka):
+    """В навыке есть путь к поставке конвейера (полный или от рабочей папки), а не просто слово bz.py."""
+    for k, dd, ff in os.walk(papka_navyka):
+        for f in ff:
+            try:
+                with open(os.path.join(k, f), encoding='utf-8', errors='replace') as g:
+                    s = g.read().replace('\\', '/')
+            except OSError:
+                continue
+            if RX_POSTAVKA.search(s) or RX_POSTAVKA_OTN.search(s):
+                return True
+    return False
+
+
+def upominaet(papka_navyka, rab):
+    """В текстах навыка — путь этой рабочей папки (целиком: C:/Work не совпадает с C:/Work2)."""
+    rab = os.path.abspath(rab).replace('\\', '/').rstrip('/') + '/'
+    rab = rab.lower() if os.name == 'nt' else rab
+    for k, dd, ff in os.walk(papka_navyka):
+        for f in ff:
+            try:
+                with open(os.path.join(k, f), encoding='utf-8', errors='replace') as g:
+                    s = g.read().replace('\\', '/')
+            except OSError:
+                continue
+            if rab in (s.lower() if os.name == 'nt' else s):
+                return True
+    return False
+
+
+def hozyain_6(papka_navyka):
+    """Рабочая папка, чей пакет 6.x зовёт навык без метки; не видно — ''."""
+    kuda = '|'.join(re.escape(p) for p in _pakety_6())
+    rx = re.compile(r'((?:[A-Za-z]:)?/[^"`\'\n]*?)/(?:%s)/(?:backlog|portfolio|intent-to-spec)/' % kuda)
+    for k, dd, ff in os.walk(papka_navyka):
+        for f in ff:
+            try:
+                with open(os.path.join(k, f), encoding='utf-8', errors='replace') as g:
+                    m = rx.search(g.read().replace('\\', '/'))
+            except OSError:
+                continue
+            if m:
+                return m.group(1)
+    return ''
+
+
+def razvesti_dveri(kuda):
+    """Входы двух наборов в одной папке навыков (общая папка GigaCowork или одна рабочая папка) — у каждого слова со
+    своим именем набора; «старт» без имени — тот вход, чья папка пакета лежит в открытой папке. → [наборы] или []."""
+    papki = {'co-' + 'cpo-start': 'co-' + 'cpo', 'co-' + 'cib-start': 'co-' + 'cib', 'co-pilot-start': 'gm-copilot'}
+    est = [(imya, DVERI[imya]) for imya in sorted(DVERI) if os.path.isfile(os.path.join(kuda, imya, 'SKILL.md'))]
+    if len(est) < 2:
+        return []
+    for imya, nabor in est:
+        s = os.path.join(kuda, imya, 'SKILL.md')
+        try:
+            with open(s, encoding='utf-8') as f:
+                t = f.read()
+        except (OSError, UnicodeDecodeError):  # чужой файл не в UTF-8 — не трогаем
+            continue
+        m = re.search(r'^description: ?(.*)$', t, re.M)
+        if not m or m.group(1).startswith('Вход набора') or m.group(1)[:1] in ('>', '|', '"', "'"):
+            continue  # уже разведён; или описание в кавычках или многострочное — правка сломала бы шапку
+        d = m.group(1)
+        for w in SLOVA_DVERI:
+            d = d.replace('«%s»' % w, '«%s %s»' % (w, nabor))
+        d = 'Вход набора %s — для рабочей папки, где лежит папка %s. ' % (nabor, papki[imya]) + d
+        if len(d) > 1024:  # предел описания навыка: без приставки, слова с именем набора остаются
+            d = d.split('. ', 1)[1]
+        with open(s, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(t[:m.start(1)] + d + t[m.end(1):])
+    return [n for _, n in est]
 
 
 # моды, которые ставил сам GM Copilot 5.x: поставка 5.9 с примерами и «Ходом работы», бэклог, постановка, словарь
 MODY_5 = {'co-cfo', 'co-cfo-2', 'co-pilot', 'fin-bro', 'intent-to-spec', 'liniya', 'portfel', 'regular-management', 'slovar', 'пример-mcp-база', 'пример-разбор-интервью', 'пример-шаблон-интента'}
+# моды личной поставки 5.9 (co-cpo-vse-navyki-5.9.0.28draft-lichnyy), которые с 6.0 живут в GM Copilot (стенд:
+# установщик принимал их за моды человека и оставлял конвейер — две двери и каждый навык дважды)
+MODY_V_GM = ('co-cfo', 'co-cfo-2', 'fin-bro', 'liniya', 'regular-management')
 
 
 def mody_cheloveka(postavka):
@@ -395,7 +545,8 @@ def mody_cheloveka(postavka):
                and m != '_снятые'] if os.path.isdir(mody) else []
     snyatye = os.path.join(mody, '_снятые')
     if os.path.isdir(snyatye):
-        chuzhie += ['_снятые/' + m for m in os.listdir(snyatye) if not any(m.startswith(z) for z in MODY_5)]
+        chuzhie += ['_снятые/' + m for m in os.listdir(snyatye)
+                    if not any(re.match(r'%s(?:$|-\d)' % re.escape(z), m) for z in MODY_5)]
     return sorted(chuzhie)
 
 
@@ -427,6 +578,114 @@ def staraya_postavka(rab=RAB):
 
 
 METKA_5 = os.path.join('.gigacode', '.gm-copilot-5-ubiraetsya')  # 5.x была здесь: помнит и после оборванной установки
+METKA_5_PREZHNYAYA = os.path.join('.gigacode', '.co-' + 'cpo-5-ubiraetsya')  # её же оставил GM Copilot до переименования
+
+
+def _versiya(papka):
+    try:
+        with open(os.path.join(papka, 'VERSION'), encoding='utf-8') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def kist_1(rab=RAB):
+    """«Кисть» 1.x из её отдельного архива: папка kist/ в рабочей папке (у модуля «Кисти» её нет)."""
+    return os.path.isfile(os.path.join(rab, 'kist', 'tools', 'kist.py'))
+
+
+KIST_1 = {'README.md', 'nastroyka.json', 'skills', 'svod', 'tools'}  # что клали архивы «Кисти» 1.1–1.2
+KIST_1_SVOD = {'kist.json', 'jira-banka.json', 'gmmc.json'}
+
+
+def kist_1_netronuta(rab=RAB):
+    """В папке kist только то, что клал наш архив 1.x (ревью: удаляли целиком, а в ней мог быть свой профиль)."""
+    d = os.path.join(rab, 'kist')
+    try:
+        if not set(os.listdir(d)) <= KIST_1 or not set(os.listdir(os.path.join(d, 'svod'))) <= KIST_1_SVOD:
+            return False
+        with open(os.path.join(d, 'nastroyka.json'), encoding='utf-8') as f:
+            n = json.load(f)
+        return isinstance(n, dict) and set(n) <= {'profil'}
+    except FileNotFoundError:
+        return not os.path.exists(os.path.join(d, 'nastroyka.json'))
+    except (OSError, ValueError):
+        return False
+
+
+def staryy_paket(rab=RAB):
+    """Пакет под прежним именем (GM Copilot 6.0 рядом с Co-CIB) или ''. Только наш: VERSION, отпечатки и навыки на месте
+    (ревью: папку с таким именем удаляли, не глядя, что в ней)."""
+    p = os.path.join(rab, PAKET_6_0)
+    if PAKET_6_0 not in _pakety_6() or PAKET_6_0 == os.path.basename(PAKET) or not os.path.isdir(p):
+        return ''
+    nash = all(os.path.exists(os.path.join(p, x)) for x in ('VERSION', 'CHECKSUMS.sha256', 'skills'))
+    return p if nash else ''
+
+
+def chuzhie_mody(paket):
+    """Моды стоящего прежнего пакета, которых нет в этом: свой мод подразделения, мод коллег — их не удаляем."""
+    d = os.path.join(paket, 'mods')
+    novye = set(os.listdir(os.path.join(PAKET, 'mods'))) if os.path.isdir(os.path.join(PAKET, 'mods')) else set()
+    return sorted(m for m in (os.listdir(d) if os.path.isdir(d) else [])
+                  if os.path.isdir(os.path.join(d, m)) and m not in novye)
+
+
+def perenesti_nastroyku(staryy):
+    """Ключи settings.json прежнего пакета (трекер, роль), которых нет в новом, — в новый: ответы человека не теряются."""
+    try:
+        with open(os.path.join(staryy, 'backlog', 'settings.json'), encoding='utf-8') as f:
+            bylo = json.load(f)
+    except (OSError, ValueError):
+        return
+    if not isinstance(bylo, dict):
+        return
+    p = os.path.join(PAKET, 'backlog', 'settings.json')
+    try:
+        with open(p, encoding='utf-8') as f:
+            stalo = json.load(f)
+    except (OSError, ValueError):
+        stalo = {}
+    stalo = stalo if isinstance(stalo, dict) else {}
+    dobavit = {k: v for k, v in bylo.items() if k not in stalo and k != 'profil'}
+    if dobavit:
+        stalo.update(dobavit)
+        with open(p, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(stalo, f, ensure_ascii=False)
+            f.write('\n')
+
+
+def svoi_mody(paket):
+    """Моды, собранные навыком настройки (свой мод подразделения), в стоящем пакете: [имя]."""
+    out = []
+    for p in sorted(glob.glob(os.path.join(glob.escape(paket), 'mods', '*', 'MOD.json'))):
+        try:
+            with open(p, encoding='utf-8') as f:
+                if json.load(f).get('источник') == 'настройка':
+                    out.append(os.path.basename(os.path.dirname(p)))
+        except (OSError, ValueError, AttributeError):
+            out.append(os.path.basename(os.path.dirname(p)))  # не читается — не наше решение, оставляем
+    return out
+
+
+def obzor(rab=RAB):
+    """Что в рабочей папке уже стоит — до вопроса: обновление и установка с нуля идут одним ходом, человек видит,
+    что заменится. → строки."""
+    out = []
+    sp = staryy_paket(rab)
+    if sp:
+        out.append('%s %s — заменю на %s' % ('Co-' + 'CPO', _versiya(sp) or '6.0', NABOR))
+    elif _versiya(PAKET) and os.path.isfile(os.path.join(rab, '.gigacode', 'skills', VHOD, 'SKILL.md')):
+        out.append('%s уже стоит — обновлю до %s' % (NABOR, _versiya(PAKET)))
+    for p in sorted(glob.glob(os.path.join(glob.escape(rab), 'bz-conveyor-*'))):
+        out.append('прежняя поставка на конвейере (%s) — уберу' % os.path.basename(p))
+    if kist_1(rab):
+        out.append('«Кисть» 1.x, поставленная из отдельного архива (папка kist)')
+    for drugoy, imya in (('gm-copilot', 'GM Copilot'), (PAKET_6_0, 'Co-' + 'CPO'), ('co-' + 'cib', 'Co-' + 'CIB')):
+        if drugoy not in _pakety_6() and drugoy != os.path.basename(PAKET) and os.path.isdir(os.path.join(rab, drugoy)):
+            out.append('в этой же папке лежит %s — его не трогаю; наборы лучше держать в разных папках: у их '
+                       'установщиков одно имя, install.py одного затирает другой' % imya)
+    return out
 
 
 def main(argv):
@@ -440,8 +699,11 @@ def main(argv):
     if dlinnyy:
         skazat(dlinnyy)
         return 1
+    naydeno = obzor()
+    if naydeno:
+        skazat('В этой папке нашёл:\n' + ''.join('   — %s\n' % s for s in naydeno).rstrip('\n'))
     skazat('Поставить навыки GM Copilot в эту папку? Они встанут в .gigacode/skills (и в GigaCowork, если он есть), в них\n'
-           '   впишутся пути этой машины. Прежние версии набора в этой папке удалятся: навыки, код, поставка GM Copilot 5.x.\n'
+           '   впишутся пути этой машины. Прежние версии набора в этой папке удалятся: навыки, код, поставка 5.x на конвейере.\n'
            '   Ваши данные (.backlog, .portfel, .bz, база знаний) остаются. Вернуть прежнюю — поставить её архив.')
     try:
         otvet = 'да' if '--da' in argv else input('   Ответьте «да» или «нет»: ').strip().lower()
@@ -555,20 +817,38 @@ def main(argv):
             shutil.rmtree(papka)
         staroe, ostavlena = staraya_postavka()
         metka = os.path.join(RAB, METKA_5)
-        byla_staraya = bool(staroe) or os.path.isfile(metka)  # оборвалась прежде — поставки уже нет, метка помнит
+        byla_staraya = bool(staroe) or os.path.isfile(metka) or os.path.isfile(os.path.join(RAB, METKA_5_PREZHNYAYA))  # оборвалась прежде — поставки уже нет, метка помнит
         if staroe:
             os.makedirs(g, exist_ok=True)
             open(metka, 'w').close()
+        v_gm = sorted({m for p in staroe if os.path.isdir(os.path.join(p, 'моды'))
+                       for m in os.listdir(os.path.join(p, 'моды')) if m in MODY_V_GM})
         for p in staroe:
             ubrat(p)
         # движок конвейера остаётся в этой папке (GM Copilot или 5.x с модами человека) — его навыки и агенты не наши
-        dvizhok_zdes = bool(glob.glob(os.path.join(RAB, 'bz-conveyor-*', 'tools', 'bz.py')))
+        dvizhok_zdes = bool(glob.glob(os.path.join(glob.escape(RAB), 'bz-conveyor-*', 'tools', 'bz.py')))
         navyki, ostavleny_zdes = postavit_navyki(os.path.join(g, 'skills'), python, dvizhok_zdes=dvizhok_zdes,
                                                  snyat=snyat)
         for a in PREZHNIE_AGENTY if not dvizhok_zdes else ():  # агенты основы: им больше некого обслуживать
             p = os.path.join(g, 'agents', a + '.md')
             if os.path.isfile(p):
                 os.remove(p)
+        sp = staryy_paket()  # GM Copilot 6.0 под прежним именем: его навыки уже убраны, код — следом (свой мод — нет)
+        sp_svoi = sorted(set(svoi_mody(sp)) | set(chuzhie_mody(sp))) if sp else []
+        if sp:
+            perenesti_nastroyku(sp)
+        if sp and not sp_svoi:
+            ubrat(sp)
+            # распакованная посылка прежнего имени — копия мода, что стоит теперь под новым; другие не трогаем
+            stoyat_teper = set(os.listdir(os.path.join(PAKET, 'mods'))) if os.path.isdir(os.path.join(PAKET, 'mods')) \
+                else set()
+            for p in glob.glob(os.path.join(glob.escape(RAB), PAKET_6_0 + '-mod-*')):
+                if os.path.isdir(p) and os.path.basename(p)[len(PAKET_6_0) + 5:] in stoyat_teper:
+                    ubrat(p)
+        kist_zamenena = kist_1() and 'kist' in navyki  # «Кисть» 1.x уступает место модулю «Кисти»
+        kist_ostavlena = kist_zamenena and not kist_1_netronuta()
+        if kist_zamenena and not kist_ostavlena:
+            ubrat(os.path.join(RAB, 'kist'))
     except OSError as e:
         skazat('Навыки поставить не получилось (%s): папку держит другая программа или нет прав. Закройте ГигаКод\n'
                '   и GigaCowork и запустите установку снова.' % e)
@@ -576,7 +856,23 @@ def main(argv):
     if lishnie:
         skazat('   Код прежней версии, которого нет в этой, удалён: %d файлов' % len(lishnie))
     if staroe:
-        skazat('   Прежняя версия GM Copilot в этой папке удалена: %s' % ', '.join(os.path.basename(p) for p in staroe))
+        skazat('   Прежняя версия набора (5.x на конвейере) в этой папке удалена: %s'
+               % ', '.join(os.path.basename(p) for p in staroe))
+    if v_gm and os.path.basename(PAKET) != 'gm-copilot':
+        skazat('   Навыки прежней поставки %s теперь входят в GM Copilot — поставьте его в отдельную папку, если они '
+               'нужны.' % ', '.join(v_gm))
+    if sp and sp_svoi:
+        skazat('   Прежний пакет %s не удаляю: в нём ваш мод — %s. Соберите его заново навыком настройки и удалите '
+               'папку сами.' % (os.path.basename(sp), ', '.join(sp_svoi)))
+    elif sp:
+        skazat('   Прежний пакет %s удалён — его заменил %s.' % (os.path.basename(sp), NABOR))
+    if kist_ostavlena:
+        skazat('   «Кисть» 1.x заменена модулем «Кисти», но папку kist не удаляю: в ней не только файлы архива (свой профиль '
+               'или правки). Перенесите нужное и удалите папку сами.')
+    elif kist_zamenena:
+        skazat('   «Кисть» 1.x (папка kist) заменена модулем «Кисти»; периметр и история в .backlog/kist остались.')
+    elif kist_1():
+        skazat('   «Кисть» 1.x (папка kist) оставлена: модуля «Кисти» в этом архиве нет.')
     for papka, svoi in ostavlena:
         skazat('   Прежнюю версию GM Copilot (%s) не удаляю: в ней ваши моды — %s. Перенесите их и удалите папку сами.'
                % (papka, ', '.join(svoi)))
@@ -603,6 +899,10 @@ def main(argv):
         skazat('4. GigaCowork на этой машине не найден — ставим только для ГигаКода.')
     try:  # установка дошла до конца — помнить, что здесь был 5.x, больше незачем
         os.remove(os.path.join(RAB, METKA_5))
+    except OSError:
+        pass
+    try:
+        os.remove(os.path.join(RAB, METKA_5_PREZHNYAYA))
     except OSError:
         pass
     skazat('\nДальше: откройте эту папку в ГигаКоде или GigaCowork и напишите в чате «старт».')
