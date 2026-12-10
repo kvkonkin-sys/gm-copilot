@@ -56,7 +56,7 @@ def nachat(argv, n, usage):
     if not akt.get('requirement_cited'):
         raise o.vhod('в акте %s нет требования — несоответствие всегда против требования, разбор стоит на шаге 2. '
                      'Найдётся требование — %s, затем акт записывается и подтверждается заново.' % (
-                         akt['ncr_ref'], o.kom('ncr requirement', akt['ncr_ref'], '<файл.json>')))
+                         akt['ncr_ref'], o.kom('ncr requirement', akt['ncr_ref'], '-')))
     return akt, zagruzit(akt['ncr_ref'])
 
 
@@ -114,8 +114,8 @@ def _vremya_istochnika(s, ist, pole):
 
 
 def timeline(argv):
-    akt, c = nachat(argv, 2, 'capa timeline <акт> <файл.json>')
-    d = o.chitat_vhod(argv[1], 'файл шкалы')
+    akt, c = nachat(argv, 2, 'capa timeline <акт> -')
+    d = o.chitat_vhod(argv[1], 'вход шкалы', o.kom('capa timeline', argv[0], '-'))
     poyas = tablica.poyas_iz_stroki(d.get('site_zone')) or poyas_akta(akt)
     ist = {}
     for s in d.get('sources') or []:
@@ -498,7 +498,7 @@ def maint(argv):
     ref = akt['ncr_ref']
     tl = c.get('timeline')
     dalshe = '\nДальше — твоя работа: цепочки причин. Образец: %s. Затем: %s.' % (
-        o.kom('example candidates'), o.kom('capa candidates', ref, '<kandidaty.md>'))
+        o.kom('example candidates'), o.kom('capa candidates', ref, '-'))
     ist_rem = next((s for s in (tl or {}).get('sources') or [] if 'ремонт' in s['name'].lower()), None)
     if not tl or not tl.get('verified') or (ist_rem or {}).get('zone_unknown'):
         prichina = ('пояс ремонтов не известен — время ремонтов не сопоставить с отказами'
@@ -620,12 +620,12 @@ def _s_istochnikom(s):
 
 
 def candidates(argv):
-    akt, c = nachat(argv, 2, 'capa candidates <акт> <kandidaty.md>')
+    akt, c = nachat(argv, 2, 'capa candidates <акт> -')
     ref = akt['ncr_ref']
-    if not os.path.isfile(argv[1]):
-        raise o.vhod('файла «%s» нет. Образец: %s.' % (argv[1], o.kom('example candidates')))
-    with open(argv[1], encoding='utf-8-sig', errors='replace') as f:
-        tekst = f.read()
+    tekst = o.chitat_tekst_vhoda(argv[1], 'вход кандидатов', o.kom('capa candidates', ref, '-'))
+    if tekst is None:
+        raise o.vhod('файла «%s» нет. Передай кандидатов стандартным вводом: %s. Образец: %s.' % (
+            argv[1], o.kak_vvod(o.kom('capa candidates', ref, '-'), chto='текст по форме'), o.kom('example candidates')))
     kand, deshevaya = razobrat_kandidatov(tekst)
     oshibki, slabye = [], []
     if not kand:
@@ -703,7 +703,7 @@ def candidates(argv):
     t.append('\nДальше — 8D: действия D5 (каждое разрывает звено «кандидат.звено»), D7 (системная мера%s). D6 и D8 '
              'не заполняй. Образец: %s. Затем: %s.' % (
                  '; повтор после 8D — объясни, почему прежняя мера не удержалась' if akt.get('recurrence') ==
-                 'recurrence_prior_capa_failed' else '', o.kom('example 8d'), o.kom('capa 8d', ref, '<файл.json>')))
+                 'recurrence_prior_capa_failed' else '', o.kom('example 8d'), o.kom('capa 8d', ref, '-')))
     return 0, 'OK', o.rabota('\n'.join(t))
 
 
@@ -728,11 +728,11 @@ def pustaya_forma(chto):
 
 
 def d8(argv):
-    akt, c = nachat(argv, 2, 'capa 8d <акт> <файл.json>')
+    akt, c = nachat(argv, 2, 'capa 8d <акт> -')
     ref = akt['ncr_ref']
     if not c['done'].get('candidates'):
-        raise o.vhod('сначала кандидаты: %s.' % o.kom('capa candidates', ref, '<kandidaty.md>'))
-    d = o.chitat_vhod(argv[1], 'файл 8D')
+        raise o.vhod('сначала кандидаты: %s.' % o.kom('capa candidates', ref, '-'))
+    d = o.chitat_vhod(argv[1], 'вход 8D', o.kom('capa 8d', argv[0], '-'))
     for k in ('d6', 'd8', 'D6', 'D8'):
         if not o.pusto(d.get(k)):
             raise o.vhod('в файле есть %s. D6 (внедрение и проверка результативности) и D8 (закрытие) пишутся '
@@ -795,7 +795,7 @@ def d8(argv):
     t.append('Деньги брака для Co-CFO: %s — %s.' % (eff['put'], eff['slova']))
     if lider[0].get('material') and len(lider) == 1:
         t.append('\nПервый кандидат — материал поставщика, ничьей нет: поставь отметку «вина поставщика». Образец: %s. Затем: %s.' % (
-            o.kom('example flag'), o.kom('capa flag', ref, '<файл.json>')))
+            o.kom('example flag'), o.kom('capa flag', ref, '-')))
     else:
         if any(k.get('material') for k in lider):
             t.append('Материал поставщика — в ничьей за первое место: отметка «вина поставщика» не ставится, пока самая дешёвая '
@@ -964,10 +964,10 @@ def inn_veren(inn):
 
 
 def flag(argv):
-    akt, c = nachat(argv, 2, 'capa flag <акт> <файл.json>')
+    akt, c = nachat(argv, 2, 'capa flag <акт> -')
     ref = akt['ncr_ref']
     if not c['done'].get('8d'):
-        raise o.vhod('сначала 8D: %s.' % o.kom('capa 8d', ref, '<файл.json>'))
+        raise o.vhod('сначала 8D: %s.' % o.kom('capa 8d', ref, '-'))
     kand = c['candidates']['list']
     lider = [k for k in kand if k['rank'] == kand[0]['rank']]
     if len(lider) > 1:
@@ -975,7 +975,7 @@ def flag(argv):
             ', '.join('кандидат %d' % k['n'] for k in lider), c['candidates']['cheapest']))
     if not lider[0].get('material'):
         raise o.vhod('первый кандидат — не материал поставщика («Материал поставщика: нет»): отметка «вина поставщика» не ставится.')
-    d = o.chitat_vhod(argv[1], 'файл отметки «вина поставщика»')
+    d = o.chitat_vhod(argv[1], 'вход отметки «вина поставщика»', o.kom('capa flag', argv[0], '-'))
     if d.get('determination') not in ('supplier_caused', 'supplier_contributing', 'not_supplier_caused'):
         raise o.vhod('determination — supplier_caused, supplier_contributing или not_supplier_caused.')
     if d.get('confidence') not in ('high', 'medium', 'low'):
@@ -1150,9 +1150,9 @@ def vypustit_paket(akt, c):
 
 
 def redact(argv):
-    akt, c = nachat(argv, 1, 'capa redact <акт> [<файл просьб.json>]')
+    akt, c = nachat(argv, 1, 'capa redact <акт> [-]')
     ref = akt['ncr_ref']
-    d = o.chitat_vhod(argv[1], 'файл просьб') if len(argv) > 1 else {}
+    d = o.chitat_vhod(argv[1], 'вход просьб', o.kom('capa redact', argv[0], '-')) if len(argv) > 1 else {}
     zhurnal = []
     for x in d.get('requests') or []:
         kto = (x.get('who') or 'не назвал').strip()

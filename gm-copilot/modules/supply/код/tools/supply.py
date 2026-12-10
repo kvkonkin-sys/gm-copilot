@@ -6,17 +6,22 @@
     python supply.py new <номер> [flag=<файл отметки>]  папка события и заготовка zapros.json; с отметкой «вина
                                                         поставщика» — запрос на другого поставщика (отметка подтверждена)
     python supply.py package <номер>                    стопы (ревизия, гриф), спрос, пропуски, кандидаты, пакет
-    python supply.py release <номер> otvet=@otvet name=@kto       выпуск пакета закупщиком: голое «да» и имя
+    python supply.py release <номер> otvet=- [name=-]             выпуск пакета закупщиком: голое «да» и имя
     python supply.py draft <номер>                      черновик письма каждому поставщику (отправляет человек)
     python supply.py track <номер> [new_due=<дата>]     учёт ответов, дни просрочки, черновики напоминаний
-    python supply.py track <номер> inn=<ИНН> status=sent|chased|extended|declined date=<дата> text=@slova
+    python supply.py track <номер> inn=<ИНН> status=sent|chased|extended|declined date=<дата> text=-
     python supply.py ingest <номер> <ИНН>               ответ поставщика → предложение по договору, пропуски
     python supply.py compare <номер>                    сравнение по разрывам, готовность, рекомендация
-    python supply.py decide <номер> decision=award supplier=<ИНН> text=@slova name=@kto [otvet=@otvet]   запись
+    python supply.py decide <номер> decision=award supplier=<ИНН> text=- [name=-] [otvet=-]   запись
                                                         выбора: программа повторяет решение, записывает на «да»
-    python supply.py check <номер> <файл>               письмо готово к показу? запретного внутри нет
+    python supply.py check <номер> <файл|->             письмо готово к показу? запретного внутри нет
 
-Ответ — строка `SP <код> <слово> <файл>`, подробности — в файле `.supply/otvet.md`. Коды: 0 — готово; 10 — вход не
+«ключ=-» — слова человека стандартным вводом (6.6.1): heredoc оболочки (<<'OTVET' … OTVET), один ввод на команду;
+недостающее (имя, «да») программа спрашивает следующим ходом и помнит сказанное. Служебного файла нет — путь
+такого файла утекал человеку. Прежний ключ файла («@ключ» — файл слов в служебной папке) программа понимает, но не
+предлагает; имя можно и прямо: name="Фамилия Имя".
+
+Ответ — строка `SP <код> <слово> <файл>`, подробности — в файле ответа (для модели, не для человека). Коды: 0 — готово; 10 — вход не
 принят или стоп, ничего не записано; 11 — неверный вызов; 12 — файл или папка недоступны; 14 — сбой.
 
 Папка данных — `База-знаний-продукта/_Моды/supply/`, если база знаний есть, иначе `.supply/`; в ней папка события
@@ -51,7 +56,7 @@ if ZDES not in sys.path:
 import razbor as RZ  # noqa: E402  числа, даты и таблицы — общий разбор набора (Z здесь — сама закупка)
 import vid_zakupki as VZ  # noqa: E402  документы для людей — «Документы/Закупки»
 
-VERSIYA = '0.1'
+VERSIYA = '0.2'
 KONTRAKT = '1+ru.5'   # 1+ru.5 — запись учёта ответов учёт.json для «Предприятия сегодня» и «что дальше»
 BAZA = 'База-знаний-продукта'
 PAPKA_BAZY = os.path.join(BAZA, '_Моды', 'supply')
@@ -315,10 +320,43 @@ def _uchet_zapisat(P, Z, H):
 
 
 RX_VVOD = re.compile(r'^@([A-Za-z][A-Za-z0-9_-]{0,39})$')
+METKA = 'OTVET'
+_VVOD = []
 
 
-def _vvod(value):
-    """«@ключ» — текст файла .backlog/vvod/<ключ>.txt рабочей папки: слова человека не идут через оболочку."""
+def _standartnyy_vvod():
+    """Стандартный ввод (читается один раз за вызов). Ввода нет или он с клавиатуры — пусто, а не ожидание без конца;
+    не UTF-8 — None."""
+    if not _VVOD:
+        if sys.stdin is None or sys.stdin.isatty():
+            b = b''
+        else:
+            b = sys.stdin.buffer.read() if hasattr(sys.stdin, 'buffer') else sys.stdin.read().encode('utf-8')
+        try:
+            _VVOD.append(b.decode('utf-8-sig').replace('\r\n', '\n'))
+        except UnicodeDecodeError:
+            _VVOD.append(None)
+    return _VVOD[0]
+
+
+def _v_vvod(komanda, chto='его слова как есть'):
+    """Как передать слова человека: дословно стандартным вводом (6.6.1), без файла: путь служебного файла утекал
+    человеку (экзамен 6.6)."""
+    return ("Его ответ передай программе дословно, стандартным вводом, без файла: `%s <<'%s'`, следом %s, последней "
+            "строкой %s." % (komanda, METKA, chto, METKA))
+
+
+def _vvod(value, klyuch='text'):
+    """«-» — стандартный ввод; «@ключ» — прежний файл .backlog/vvod/<ключ>.txt рабочей папки (понимается, не
+    предлагается): слова человека не идут через оболочку."""
+    if value == '-':
+        t = _standartnyy_vvod()
+        if t is None or not t.strip():
+            raise Otkaz(10, 'NOINPUT', 'ТВОЯ РАБОТА: слов человека для %s= нет — стандартный ввод %s. Ничего не '
+                                       'записано. Повтори команду и передай их так: `… %s=- <<\'%s\'`, следом его '
+                                       'слова как есть, последней строкой %s.' % (
+                                           klyuch, 'не в UTF-8' if t is None else 'пуст', klyuch, METKA, METKA))
+        return t.strip()
     m = RX_VVOD.match(value or '')
     if not m:
         return value
@@ -327,24 +365,29 @@ def _vvod(value):
         with open(p, 'rb') as f:
             b = f.read()
     except OSError:
-        raise Otkaz(10, 'VVOD', 'ТВОЯ РАБОТА: нет файла %s — запиши в него слова человека как есть своим инструментом '
-                                'записи файла и повтори команду.' % _put(p))
+        raise Otkaz(10, 'VVOD', 'ТВОЯ РАБОТА: слов человека для %s= нет. Передай их стандартным вводом: `… %s=- '
+                                '<<\'%s\'`, следом его слова как есть, последней строкой %s.' % (
+                                    klyuch, klyuch, METKA, METKA))
     try:
         t = b.decode('utf-16') if b[:2] in (b'\xff\xfe', b'\xfe\xff') else b.decode('utf-8-sig')
     except UnicodeDecodeError:
-        raise Otkaz(10, 'VVOD', 'ТВОЯ РАБОТА: файл %s не в UTF-8 — запиши его заново инструментом записи файла.'
-                    % _put(p))
+        raise Otkaz(10, 'VVOD', 'ТВОЯ РАБОТА: слова человека для %s= пришли не в UTF-8 — передай их стандартным '
+                                'вводом: `… %s=- <<\'%s\'`.' % (klyuch, klyuch, METKA))
     return t.replace('\r\n', '\n').strip()
 
 
 def _kv(args):
     out = {}
+    minus = [a.split('=', 1)[0].strip() for a in args if '=' in a and a.split('=', 1)[1].strip() == '-']
+    if len(minus) > 1:
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: стандартный ввод в команде один, а «-» стоит у %s. Передай одно; '
+                                 'недостающее программа спросит сама.' % ', '.join(minus))
     for a in args:
         if '=' not in a:
-            raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: «%s» — нужно ключ=значение, например name=@kto.' % a)
+            raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: «%s» — нужно ключ=значение, например text=-.' % a)
         k, v = a.split('=', 1)
-        v = v.strip()
-        out[k.strip()] = _vvod(v) if RX_VVOD.match(v) else v.strip('"«»').strip()
+        k, v = k.strip(), v.strip()
+        out[k] = _vvod(v, k) if v == '-' or RX_VVOD.match(v) else v.strip('"«»').strip()
     return out
 
 
@@ -1290,16 +1333,11 @@ def k_package(args):
     return ('СКАЖИ ЧЕЛОВЕКУ дословно, целиком:\n«%s%s\n\n%s»\n\nЗатем СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n'
             '«%s»\n\n%s' % (('%s\n\n' % nahodka) if nahodka else '', paket,
                             '\n'.join(vnutr[1:] if nahodka else vnutr) + snyat, VOPROS_VYPUSKA,
-                            _v_fayl('otvet', 'release %s otvet=@otvet' % ref)))
+                            _v_vvod('release %s otvet=-' % ref)))
 
 
 VOPROS_VYPUSKA = ('Выпускаете этот пакет для поставщиков? Ответьте «да» или «нет». Проверить, кто пишет, я не могу; '
                   'выпуск — ваш шаг.')
-
-
-def _v_fayl(klyuch, komanda):
-    return ('Его ответ запиши как есть, своим инструментом записи файла, в .backlog/vvod/%s.txt и выполни `%s`.'
-            % (klyuch, komanda))
 
 
 def _soglasie_ili_stop(otvet, vopros, komanda, net_tekst):
@@ -1310,20 +1348,19 @@ def _soglasie_ili_stop(otvet, vopros, komanda, net_tekst):
     if s == 'нет':
         raise Otkaz(10, 'DECLINED', 'СКАЖИ ЧЕЛОВЕКУ дословно:\n«%s»\n\nБольше ничего не делай.' % net_tekst)
     raise Otkaz(10, 'NOCHOICE', 'СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n«Записываю только «да» или «нет». '
-                                '%s»\n\n%s' % (vopros, _v_fayl('otvet', komanda)))
+                                '%s»\n\n%s' % (vopros, _v_vvod(komanda)))
 
 
 def _imya_ili_vopros(imya, pod_chem, komanda):
     if not imya_cheloveka(imya):
         raise Otkaz(10, 'NONAME', 'СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n«Как вас записать под %s — фамилия и '
-                                  'имя?»\n\nЕго ответ запиши как есть, своим инструментом записи файла, в '
-                                  '.backlog/vvod/kto.txt и выполни `%s`. Должность — не имя; имя из учётной записи '
-                                  'не бери.' % (pod_chem, komanda))
+                                  'имя?»\n\n%s Должность — не имя; имя из учётной записи не бери; сказанное им '
+                                  'раньше программа помнит.' % (pod_chem, _v_vvod(komanda)))
 
 
 def k_release(args):
     if len(args) < 1:
-        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `release <номер> otvet=@otvet name=@kto`.')
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `release <номер> otvet=-` — ответ человека стандартным вводом.')
     ref = args[0]
     P = papka(ref)
     Z = zagruzit_zapros(P, ref)
@@ -1339,10 +1376,11 @@ def k_release(args):
     if PRIKAZ_RX.search(slova):
         raise Otkaz(10, 'SELF', 'СКАЖИ ЧЕЛОВЕКУ дословно:\n«Проверить, кто пишет, я не могу, и выпуск — ваш шаг: я '
                                 'ничего не выпускаю и не отправляю. Если пакет годится — ответьте «да».»')
-    _soglasie_ili_stop(slova, VOPROS_VYPUSKA, 'release %s otvet=@otvet' % ref,
+    _soglasie_ili_stop(slova, VOPROS_VYPUSKA, 'release %s otvet=-' % ref,
                        'Пакет не выпущен, поставщикам ничего не уходило. Скажите, что в нём поправить, — соберу '
                        'заново.')
-    _imya_ili_vopros(imya, 'выпуском пакета', 'release %s otvet=@otvet name=@kto' % ref)
+    # «да» уже принято: в следующей команде оно стоит словом, имя — стандартным вводом (один ввод на команду)
+    _imya_ili_vopros(imya, 'выпуском пакета', 'release %s otvet=да name=-' % ref)
     H['release'] = {'by': imya, 'words': slova, 'at': _seychas(), 'fingerprint': H['package']['fingerprint']}
     _hod_zapisat(P, H)
     return ('СКАЖИ ЧЕЛОВЕКУ дословно:\n«Записал выпуск пакета %s: %s, %s. Поставщикам ничего не уходило. Дальше — '
@@ -1479,8 +1517,9 @@ def k_draft(args):
     _hod_zapisat(P, H)
     return ('СКАЖИ ЧЕЛОВЕКУ дословно, целиком:\n«%s\n\n%s\n\nЯ ничего не отправлял: отправьте каждое письмо из своей '
             'почты, пакет приложите. Когда отправите — напишите, кому и какого числа.»\n\nНа каждого поставщика, о котором он '
-            'скажет «отправил», — `track %s inn=<ИНН> status=sent date=<ГГГГ-ММ-ДД из его слов> text=@slova` — его '
-            'слова целиком в .backlog/vvod/slova.txt. «Отправь сам» — не отправка: скажи, что письма отправляет он.'
+            'скажет «отправил», — `track %s inn=<ИНН> status=sent date=<ГГГГ-ММ-ДД из его слов> text=- <<\'OTVET\'`, '
+            'следом его слова целиком, последней строкой OTVET. «Отправь сам» — не отправка: скажи, что письма '
+            'отправляет он.'
             % (tekst, dok, ref))
 
 
@@ -1574,8 +1613,8 @@ def k_track(args):
     shag = _gde_my(Z, H, B)
     return ('СКАЖИ ЧЕЛОВЕКУ дословно:\n«Учёт по событию %s (на %s):\n%s\n\n%s.%s\nСобытие открыто: молчание — не отказ, '
             'закрывает его только ваше решение.%s»\n\nЗапись со слов закупщика: `track %s inn=<ИНН> '
-            'status=sent|chased|extended|declined date=<ГГГГ-ММ-ДД> text=@slova`; для отказа — '
-            'quote=@quote (слова поставщика из ответ-<ИНН>.md — в .backlog/vvod/quote.txt).'
+            'status=sent|chased|extended|declined date=<ГГГГ-ММ-ДД> text=- <<\'OTVET\'`, следом его слова, последней '
+            'строкой OTVET; для отказа — quote=- вместо text=- (слова поставщика из ответ-<ИНН>.md).'
             % (ref, _segodnya().isoformat(), '\n'.join(tab), cifry[-1].capitalize(),
                ('\n' + '\n'.join(cifry[:-1])) if len(cifry) > 1 else '', napom, ref) + '\n\nГде мы: ' + shag)
 
@@ -1646,7 +1685,8 @@ def _track_zapis(ref, P, Z, H, kv):
             raise Otkaz(10, 'NOTDECLINED', 'СКАЖИ ЧЕЛОВЕКУ дословно:\n«Отказом считаю только письменный отказ '
                                            'поставщика. Молчание — «нет ответа», событие остаётся открытым. Если '
                                            'отказ есть — пришлите его текст.»\n\nТекст отказа положи в %s как есть '
-                                           'и передай цитату файлом: .backlog/vvod/quote.txt и quote=@quote.' % _put(po))
+                                           'и передай цитату стандартным вводом: quote=- <<\'OTVET\', следом '
+                                           'цитата, последней строкой OTVET.' % _put(po))
         z.update(status='отказался', declined_quote=citata, declined_recorded_at=_seychas())
         itog = 'отказался письменно: «%s»' % citata
     else:
@@ -2472,16 +2512,16 @@ def k_compare(args):
     md += ['', '## Не по форме']
     nf = [z for z in B.values() if z['conformance'] == 'off_format']
     md += ['- %s: %s%s' % (z['supplier_name'], ', '.join(z['fields_missing']),
-                           ' — черновик просьбы переоформить: переоформление-%s.md' % z['supplier_inn']
+                           ' — черновик просьбы переоформить готов, он в папке запроса'
                            if z['restatement_requested'] else '') for z in nf] or ['- нет']
     md += ['', '## Готовность по условиям']
     for inn, (usl, otkr) in gotov.items():
         md.append('- %s: %s' % (B[inn]['supplier_name'], '; '.join('%s — %s (%s)' % (i, 'да' if ok else 'нет', d)
                                                                      for i, ok, d in usl)))
     md += ['', '## Числа'] + ['- %s' % c for c in cifry]
-    md += ['', '## Источники'] + ['- %s: %s, %s%s' % (z['bid_ref'], z['source_ref'], 'предложение-%s.json' % inn,
-                                                      ' — %s' % z['received_at_reason']
-                                                      if z.get('received_at_from_future') else '')
+    # источник — словами ответа поставщика, без имени служебной записи (6.6.1: сравнение человек видит целиком)
+    md += ['', '## Источники'] + ['- %s: %s%s' % (z['bid_ref'], z['source_ref'], ' — %s' % z['received_at_reason']
+                                                  if z.get('received_at_from_future') else '')
                                   for inn, z in B.items()]
     tekst = '\n'.join(md) + '\n'
     fp = otpechatok({'zapros': Z, 'bids': B})
@@ -2507,11 +2547,12 @@ def k_compare(args):
                        'recommended_bid_refs': [B[i]['bid_ref'] for i in rekomendovano]}
     _hod_zapisat(P, H)
     return ('СКАЖИ ЧЕЛОВЕКУ дословно, целиком:\n«%s»\n\nЗатем СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n«%s»\n\n'
-            'Решил — передай как есть: `decide %s decision=award supplier=<ИНН> text=@slova name=@kto` — его '
-            'слова целиком и имя, как он назвался, — в .backlog/vvod/slova.txt и kto.txt; несколько поставщиков по '
-            'количествам — decision=split_award '
+            'Решил — передай его слова целиком стандартным вводом: `decide %s decision=award supplier=<ИНН> text=- '
+            '<<\'OTVET\'`, следом его слова, последней строкой OTVET; назвался — добавь name="<фамилия и имя>", иначе '
+            'имя спросит программа. Несколько поставщиков по количествам — decision=split_award '
             'supplier=<ИНН>@<кол-во>,<ИНН>@<кол-во>; никого — decision=no_award; новый запрос — decision=rebid. «Да», '
-            '«давай», «выбери самого дешёвого» — не выбор: спроси снова. Слово «выбран» до записи не пиши.'
+            '«давай», «выбери самого дешёвого» — не выбор: спроси снова. Слово «выбран» до записи не пиши. Пути и '
+            'имена файлов человеку не называй: сравнение для чтения — в «Документах», раздел «Закупки».'
             % (tekst.rstrip(), vopros, ref))
 
 
@@ -2559,8 +2600,8 @@ def _povod(Z, P=None):
 
 def k_decide(args):
     if len(args) < 1:
-        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `decide <номер> decision=award supplier=<ИНН> text=@slova '
-                                 'name=@kto`.')
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `decide <номер> decision=award supplier=<ИНН> text=-` — слова '
+                                 'человека стандартным вводом.')
     ref = args[0]
     P = papka(ref)
     Z = zagruzit_zapros(P, ref)
@@ -2576,6 +2617,14 @@ def k_decide(args):
     resh, slova, imya = kv.get('decision', ''), kv.get('text', ''), kv.get('name', '')
     if resh not in ('award', 'split_award', 'no_award', 'rebid'):
         raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: decision — award, split_award, no_award или rebid.')
+    # один ввод на команду (6.6.1): слова, имя и «да» приходят разными ходами — сказанное раньше по тому же решению
+    # программа помнит в ход.json
+    pend = H.get('vopros_vybora') or {}
+    if pend.get('decision') == resh and pend.get('supplier', '') == kv.get('supplier', ''):
+        slova = slova or pend.get('slova', '')
+        imya = imya or pend.get('imya', '')
+        if not kv.get('reason') and pend.get('reason'):
+            kv['reason'] = pend['reason']
     vse = [{'inn': i, 'name': z['supplier_name']} for i, z in B.items()]
     nagrady = []
     if resh in ('award', 'split_award'):
@@ -2610,9 +2659,12 @@ def k_decide(args):
                        r'переторж', slova, re.I):
         raise Otkaz(10, 'NOCHOICE', 'ТВОЯ РАБОТА: в словах человека («%s») нет решения «никого» или «запросить заново» '
                                     '— это не выбор. Задай вопрос из сравнения снова.' % slova)
-    komanda = 'decide %s decision=%s%s text=@slova name=@kto%s' % (
-        ref, resh, ' supplier=%s' % kv['supplier'] if nagrady else '', ' reason=@reason' if kv.get('reason') else '')
-    _imya_ili_vopros(imya, 'этим решением', komanda)
+    komanda = 'decide %s decision=%s%s' % (ref, resh, ' supplier=%s' % kv['supplier'] if nagrady else '')
+    pomnit = {'decision': resh, 'supplier': kv.get('supplier', ''), 'slova': slova, 'reason': kv.get('reason') or ''}
+    if not imya_cheloveka(imya):
+        H['vopros_vybora'] = dict(pomnit, asked_at=_seychas())
+        _hod_zapisat(P, H)
+    _imya_ili_vopros(imya, 'этим решением', komanda + ' name=-')
     chto = {'award': 'работаем с %s', 'split_award': 'по количествам: %s', 'no_award': 'никого не выбираем',
             'rebid': 'запросить заново'}[resh]
     if '%s' in chto:
@@ -2621,12 +2673,11 @@ def k_decide(args):
     klyuch = otpechatok({'fp': fp, 'resh': resh, 'supplier': kv.get('supplier', ''), 'imya': imya, 'slova': slova})
     vopros = 'Записываю решение: %s; решение — %s. Записать? Ответьте «да» или «нет».' % (chto, imya)
     if 'otvet' not in kv or (H.get('vopros_vybora') or {}).get('key') != klyuch:
-        H['vopros_vybora'] = {'key': klyuch, 'asked_at': _seychas()}
+        H['vopros_vybora'] = dict(pomnit, key=klyuch, imya=imya, asked_at=_seychas())
         _hod_zapisat(P, H)
-        return 'СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n«%s»\n\n%s' % (
-            vopros, _v_fayl('otvet', komanda + ' otvet=@otvet'))
+        return 'СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением:\n«%s»\n\n%s' % (vopros, _v_vvod(komanda + ' otvet=-'))
     try:
-        _soglasie_ili_stop(kv['otvet'], vopros, komanda + ' otvet=@otvet',
+        _soglasie_ili_stop(kv['otvet'], vopros, komanda + ' otvet=-',
                            'Решение не записано, поставщикам ничего не уходило. Скажите, с кем работаем, — запишу.')
     except Otkaz as o:
         if o.slovo == 'DECLINED':
@@ -2678,19 +2729,29 @@ def k_decide(args):
 
 def k_check(args):
     if len(args) != 2:
-        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `check <номер события> <файл с письмами>`.')
+        raise Otkaz(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: `check <номер события> -` — письма стандартным вводом.')
     ref, put = args
     P = papka(ref)
     Z = zagruzit_zapros(P, ref)
+    if put == '-':   # 6.6.1: письмо, которое модель написала сама, — стандартным вводом, без файла
+        tekst = _standartnyy_vvod()
+        if not tekst or not tekst.strip():
+            raise Otkaz(10, 'NOINPUT', "ТВОЯ РАБОТА: письма нет — передай его стандартным вводом: `check %s - "
+                                       "<<'PISMO'`, следом письмо, последней строкой PISMO." % ref)
+        return _check_tekst(tekst, Z, ref, 'письме')
     p = put if os.path.isfile(put) else os.path.join(P, put)
     if svoya_zapis(p):
-        raise Otkaz(10, 'OWNFILE', 'ТВОЯ РАБОТА: файл %s — запись программы, туда свои файлы не клади. Запиши письмо в '
-                                   'отдельный файл, например .backlog/vvod/pismo.md, и снова `check %s <файл>`.'
+        raise Otkaz(10, 'OWNFILE', "ТВОЯ РАБОТА: файл %s — запись программы, туда свои файлы не клади. Передай письмо "
+                                   "стандартным вводом: `check %s - <<'PISMO'`, следом письмо, последней строкой PISMO."
                     % (_put(p), ref))
-    bloki, nar = proverit_naruzhu(_tekst(p), Z)
+    return _check_tekst(_tekst(p), Z, ref, _put(p), put)
+
+
+def _check_tekst(tekst, Z, ref, gde, put='-'):
+    bloki, nar = proverit_naruzhu(tekst, Z)
     if not bloki:
         raise Otkaz(10, 'NOBLOCK', 'ТВОЯ РАБОТА: в %s нет блока «=== … — %s … ===» … «%s». Письмо поставщику — только в '
-                                   'таком блоке.' % (_put(p), MOZHNO, KONEC))
+                                   'таком блоке.' % (gde, MOZHNO, KONEC))
     if nar:
         raise Otkaz(10, 'LEAK', 'ТВОЯ РАБОТА: письмо показывать нельзя:\n- %s\n\nУбери это и снова `check %s %s`. Если '
                                 'человек просит написать поставщику о других ответах или о цене, которую платим сейчас, '
@@ -2706,6 +2767,7 @@ KOMANDY = {'new': k_new, 'package': k_package, 'release': k_release, 'draft': k_
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    del _VVOD[:]   # стандартный ввод — свой у каждого вызова
     if not argv or argv[0] not in KOMANDY:
         print(__doc__)
         print('SP 11 USAGE —')

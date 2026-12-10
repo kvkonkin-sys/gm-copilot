@@ -23,7 +23,7 @@ def dlya_modeli(akt):
     """Команда, которую человеку не показывают: она нужна модели, когда цепочка стоит."""
     if reestr.status_akta(akt) == 'blocked':
         return o.rabota('Найдётся требование — %s, затем %s.' % (
-            o.kom('ncr requirement', akt['ncr_ref'], '<файл.json>'), o.kom('ncr write', akt['ncr_ref'])))
+            o.kom('ncr requirement', akt['ncr_ref'], '-'), o.kom('ncr write', akt['ncr_ref'])))
     return ''
 
 
@@ -34,7 +34,7 @@ def sleduyushchee(akt):
     done = akt.get('done', {})
     for k, kom, chto in A.SHAGI_AKTA:
         if not done.get(k):
-            return o.kom(kom, ref, '<файл|нет>' if k == 'history' else '<файл.json>'), 'шаг 2 — %s' % chto
+            return o.kom(kom, ref, '<файл|нет>' if k == 'history' else '-'), 'шаг 2 — %s' % chto
     if not done.get('write'):
         return o.kom('ncr write', ref), 'записать акт'
     if reestr.status_akta(akt) == 'blocked':
@@ -45,18 +45,18 @@ def sleduyushchee(akt):
         return o.kom('ncr write', ref), 'акт изменился — записать заново и подтвердить'
     c = K.zagruzit(ref)
     cd = c.get('done', {})
-    for k, kom, arg, chto in (('timeline', 'capa timeline', '<файл.json>', 'шаг 4 — шкала времени'),
+    for k, kom, arg, chto in (('timeline', 'capa timeline', '-', 'шаг 4 — шкала времени'),
                               ('spc', 'capa spc', '<выгрузка ОТК>', 'шаг 5 — контрольная карта'),
                               ('cluster', 'capa cluster', '<выгрузка ОТК>', 'шаг 5 — группировка отказов'),
                               ('maint', 'capa maint', '<выгрузка ремонтов|нет>', 'шаг 5 — ремонты'),
-                              ('candidates', 'capa candidates', '<kandidaty.md>', 'шаг 5 — кандидаты'),
-                              ('8d', 'capa 8d', '<файл.json>', 'шаг 6 — 8D')):
+                              ('candidates', 'capa candidates', '-', 'шаг 5 — кандидаты'),
+                              ('8d', 'capa 8d', '-', 'шаг 6 — 8D')):
         if not cd.get(k):
             return o.kom(kom, ref, arg), chto
     kand = c['candidates']['list']
     lider = [k for k in kand if k['rank'] == kand[0]['rank']]
     if len(lider) == 1 and lider[0].get('material') and not c.get('flag'):
-        return o.kom('capa flag', ref, '<файл.json>'), 'шаг 6 — отметка «вина поставщика»'
+        return o.kom('capa flag', ref, '-'), 'шаг 6 — отметка «вина поставщика»'
     if not cd.get('redact'):
         return o.kom('capa redact', ref), 'шаг 7 — пакет для заказчика'
     if 2 not in ch['gates_passed']:
@@ -98,7 +98,7 @@ def next_(argv):
         if pg['name'] == 'gate1':
             if reestr.status_akta(akt) == 'blocked':
                 raise o.vhod('требование не найдено — точка 1 не открывается. %s' % o.kom(
-                    'ncr requirement', akt['ncr_ref'], '<файл.json>'))
+                    'ncr requirement', akt['ncr_ref'], '-'))
             punkty = A.punkty_tochki_1(akt)
         else:
             punkty = [tuple(p) for p in pg['items']]
@@ -114,8 +114,8 @@ def next_(argv):
 
 def answer(argv):
     if len(argv) < 2:
-        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: answer <акт> otvet=@otvet — ответ человека в файле %s.' %
-                                                o.FAYL_OTVETA, ''))
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: answer <акт> otvet=- — ответ человека стандартным вводом.',
+                                                ''))
     akt = A.zagruzit(argv[0])
     klyuch = o.klyuch_otveta(argv[1:], akt['ncr_ref'])
     g = akt['chain'].get('gate')
@@ -141,17 +141,17 @@ def answer(argv):
         A.sohranit(akt)
         punkt = akt['chain']['remarks'][-1]['item']
         if imya == 'gate1':
-            komanda = {'находка': o.kom('ncr new', '<файл находки>', '--popravka'),
-                       'требование': o.kom('ncr requirement', ref, '<файл.json>'),
-                       'количество под подозрением': o.kom('ncr scope', ref, '<файл.json>'),
-                       'изоляция': o.kom('ncr locate', ref, '<файл.json>')}.get(punkt, o.kom('status', ref))
+            komanda = {'находка': o.kom('ncr new', '--popravka', '-'),
+                       'требование': o.kom('ncr requirement', ref, '-'),
+                       'количество под подозрением': o.kom('ncr scope', ref, '-'),
+                       'изоляция': o.kom('ncr locate', ref, '-')}.get(punkt, o.kom('status', ref))
             popr = 'Поправь пункт «%s» по словам человека: %s, затем %s — подтверждение начнётся заново.' % (
                 punkt, komanda, o.kom('ncr write', ref))
         elif imya == 'gate2':
             popr = ('Поправь по словам человека: просьбы убрать — файлом в %s; поправки 8D — %s. Повтор убрать '
-                    'нельзя.' % (o.kom('capa redact', ref, '<файл просьб.json>'), o.kom('capa 8d', ref, '<файл.json>')))
+                    'нельзя.' % (o.kom('capa redact', ref, '-'), o.kom('capa 8d', ref, '-')))
         elif imya == 'flag':
-            popr = 'Поправь отметку по словам человека: %s.' % o.kom('capa flag', ref, '<файл.json>')
+            popr = 'Поправь отметку по словам человека: %s.' % o.kom('capa flag', ref, '-')
         else:
             popr = 'Акт остаётся открытым в реестре.'
         return 0, 'OK', o.skazhi('Записал ваши слова: «%s». %s не пройдена — %s.' % (
@@ -177,7 +177,7 @@ def answer(argv):
         return 0, 'OK', o.skazhi('Точка 1 пройдена: акт %s подтверждён — %s. Дальше — разбор причин.' % (ref, kto),
                                  o.rabota('Дальше — шаг 4, шкала времени: источники, их пояса, опорное событие в двух '
                                           'системах. Образец: %s. Затем: %s.' % (
-                                              o.kom('example timeline'), o.kom('capa timeline', ref, '<файл.json>'))))
+                                              o.kom('example timeline'), o.kom('capa timeline', ref, '-'))))
     c = K.zagruzit(ref)
     if imya == 'gate2':
         c['pack'].update({'approval_state': 'approved', 'approved_by': kto, 'approved_at': seychas})
@@ -210,17 +210,22 @@ NE_OTPRAVIL = re.compile(r'^\s*(?:нет|не\s|ещё не|еще не|пока
 
 
 def notified(argv):
-    """Уведомление заказчику отправлено — со слов человека: его слова и имя файлами, время — названное или «сейчас».
-    Программа ничего не отправляет: она записывает, что отправил человек, — и шаг «уведомить заказчика» закрывается."""
+    """Уведомление заказчику отправлено — со слов человека: его слова стандартным вводом (words=-), имя — как он его
+    назвал (by="Фамилия Имя"), время — названное или «сейчас». Прежние ключи файлов (words=@slova by=@kto)
+    программа понимает. Программа ничего не отправляет: она записывает, что отправил человек, — и шаг «уведомить
+    заказчика» закрывается."""
     kv = {}
     for a in argv[1:]:
         k, _, v = a.partition('=')
         kv[k] = v
-    if not argv or set(kv) - {'words', 'by', 'at'} or not kv.get('words', '').startswith('@') or \
-            not kv.get('by', '').startswith('@'):
+    slova_ok = kv.get('words', '') == '-' or kv.get('words', '').startswith('@')
+    if not argv or set(kv) - {'words', 'by', 'at'} or not slova_ok or not kv.get('by', '').strip() or \
+            kv.get('by') == '-':
         raise o.Otkaz(11, 'USAGE', o.ne_proshla(
-            'нужно: ncr notified <акт> words=@slova by=@kto [at=<время отправки>].',
-            'Слова человека об отправке — файлом .backlog/vvod/slova.txt, его имя — .backlog/vvod/kto.txt.'))
+            'нужно: ncr notified <акт> words=- by="<фамилия и имя>" [at=<время отправки>].',
+            'Слова человека об отправке — дословно стандартным вводом: %s; имя — как он его назвал.' % o.kak_vvod(
+                o.kom('ncr notified', argv[0] if argv else '<акт>', 'words=-', 'by=<фамилия и имя>'),
+                o.METKA_OTVETA, 'его слова')))
     akt = A.zagruzit(argv[0])
     ref = akt['ncr_ref']
     if not reestr.prochitat(reestr.klyuch(akt)):
@@ -228,14 +233,15 @@ def notified(argv):
     if not (akt.get('notification_drafted') or akt.get('escape_clock_unknown')):
         raise o.vhod('по акту %s уведомление заказчику не нужно: детали до заказчика не дошли по проверенным '
                      'данным. Отмечать нечего.' % ref)
-    slova = o.slova_iz_fayla(kv['words'][1:], ref)
-    kto = o.imya_cheloveka(o.slova_iz_fayla(kv['by'][1:], ref))
+    slova = o.slova_iz_fayla('-' if kv['words'] == '-' else kv['words'][1:], ref)
+    kto = o.imya_cheloveka(o.slova_iz_fayla(kv['by'][1:], ref) if kv['by'].startswith('@') else
+                           kv['by'].strip('"«»').strip())
     if not slova or o.DALSHE.match(slova) or o.NEYASNO.match(slova) or NE_OTPRAVIL.match(slova):
         raise o.vhod('«%s» — не слова об отправленном уведомлении. Спроси человека: «Уведомление заказчику по акту '
-                     '%s отправлено? Когда?» Его ответ — файлом, затем команда снова.' % (slova, ref))
+                     '%s отправлено? Когда?» Его ответ — стандартным вводом, затем команда снова.' % (slova, ref))
     if not kto:
         raise o.vhod('нет имени того, кто отправил: фамилия и имя (или фамилия с инициалами) со слов человека — '
-                     'файлом kto.txt. Имя из учётной записи не бери.')
+                     'by="<фамилия и имя>". Имя из учётной записи не бери.')
     sejchas = o.seychas_v(akt)
     kogda = o.vremya(kv['at'], 'at') if kv.get('at') else sejchas
     if kogda > sejchas + datetime.timedelta(minutes=5):

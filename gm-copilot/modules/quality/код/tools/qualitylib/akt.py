@@ -47,7 +47,7 @@ def zagruzit(ref):
     if not os.path.isfile(p):
         est = [a['ncr_ref'] for a in vse_akty()]
         raise o.vhod('акта «%s» нет. Заведённые акты: %s. Новый — %s.' % (
-            ref, ', '.join(est) or 'ни одного', o.kom('ncr new', '<файл.json>')))
+            ref, ', '.join(est) or 'ни одного', o.kom('ncr new', '-')))
     return o.chitat_json(p, 'акт')
 
 
@@ -170,9 +170,13 @@ def sleduyushchiy_nomer(god):
 def new(argv):
     if not argv:
         raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужен файл находки.', 'Образец: %s; потом %s.' % (
-            o.kom('example new'), o.kom('ncr new', '<файл.json>'))))
-    d = o.chitat_vhod(argv[0], 'файл находки')
-    popravka = '--popravka' in argv[1:]
+            o.kom('example new'), o.kom('ncr new', '-'))))
+    popravka = '--popravka' in argv
+    argv = [a for a in argv if a != '--popravka']   # флаг где угодно: «-» стоит в конце команды
+    if not argv:
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужен вход находки.', 'Образец: %s; потом %s.' % (
+            o.kom('example new'), o.kom('ncr new', '-'))))
+    d = o.chitat_vhod(argv[0], 'вход находки', o.kom('ncr new', '-'))
     najdeno = o.vremya(d.get('found_at'), 'found_at')
     if najdeno > o.seychas() + datetime.timedelta(minutes=5):
         raise o.vhod('время находки %s ещё не наступило — по нему посчитались бы срок уведомления и повтор. Спроси '
@@ -185,7 +189,7 @@ def new(argv):
                a.get('part_number') == (d.get('part_number') or '').strip()]
         if tot:
             raise o.vhod('эта находка уже заведена как акт %s (то же время и деталь). Поправить её — впиши номер в '
-                         'ncr_ref и выполни %s.' % (tot[0], o.kom('ncr new', argv[0], '--popravka')))
+                         'ncr_ref и выполни %s.' % (tot[0], o.kom('ncr new', '--popravka', argv[0])))
     ref = o.imya_fayla(sleduyushchiy_nomer(najdeno.year) if prisvoen else _stroka(d, 'ncr_ref'))
     subj = _da_net(d, 'is_subjective')
     izm, zametki, nahodki = izmereniya(d.get('measurements'), najdeno)
@@ -229,7 +233,7 @@ def new(argv):
     if os.path.isfile(p):
         if not popravka:
             raise o.vhod('акт %s уже заведён. Где он стоит — %s. Поправить находку — тот же файл ещё раз, как поправка: %s.' % (
-                ref, o.kom('status', ref), o.kom('ncr new', argv[0], '--popravka')))
+                ref, o.kom('status', ref), o.kom('ncr new', '--popravka', argv[0])))
         star = o.chitat_json(p, 'акт')
         star.update(zapis)
         zapis = star
@@ -252,14 +256,14 @@ def new(argv):
     if prisvoen:
         t.append('Номер %s присвоен программой — следующий по реестру актов. Скажи человеку одной строкой: «Акту '
                  'присвоен номер %s. Если у ОТК свой номер — назовите его, заведу акт под ним». Назовёт — впиши его в '
-                 'ncr_ref файла находки и выполни %s; акт %s тогда не нужен.' % (
+                 'ncr_ref находки и выполни %s; акт %s тогда не нужен.' % (
                      ref, ref, o.kom('ncr new', argv[0]), ref))
     if sbrosheno:
         t.append(sbrosheno)
     t += ['- ' + z for z in nahodki + zametki]
     t.append('\nДальше — шаг 2: найди требование в КД (чертёж, ТУ, ГОСТ, договор) по ревизии, по которой деталь '
              'изготовлена. Допуск не придумывай: не нашёл — запиши, где искал. Образец: %s. Затем: %s.' % (
-                 o.kom('example requirement'), o.kom('ncr requirement', ref, '<файл.json>')))
+                 o.kom('example requirement'), o.kom('ncr requirement', ref, '-')))
     return 0, 'OK', o.rabota('\n'.join(t))
 
 
@@ -309,10 +313,10 @@ def po_oboznacheniyu(znachenie):
 
 def requirement(argv):
     if len(argv) < 2:
-        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr requirement <акт> <файл.json>.', 'Образец: %s.' %
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr requirement <акт> -.', 'Образец: %s.' %
                                                 o.kom('example requirement')))
     akt = zagruzit(argv[0])
-    d = o.chitat_vhod(argv[1], 'файл требования')
+    d = o.chitat_vhod(argv[1], 'вход требования', o.kom('ncr requirement', argv[0], '-'))
     zametki = []
     if d.get('not_locatable') is True:
         iskal = d.get('searched')
@@ -387,7 +391,7 @@ def requirement(argv):
     t.append('\nДальше: почему под подозрением именно эта совокупность деталей? Рассуждай от причины наружу: одна '
              'наладка — весь прогон; одна партия материала — вся партия по всем заказам; дрейф — окно по времени с '
              'доказанными краями; неполная прослеживаемость — круг шире и «не менее». Образец: %s. Затем: %s.' % (
-                 o.kom('example scope'), o.kom('ncr scope', akt['ncr_ref'], '<файл.json>')))
+                 o.kom('example scope'), o.kom('ncr scope', akt['ncr_ref'], '-')))
     return 0, 'OK', o.rabota('\n'.join(t))
 
 
@@ -503,10 +507,10 @@ def _summa(stroki, uom, chto, storno_v_kruge=None):
 
 def scope(argv):
     if len(argv) < 2:
-        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr scope <акт> <файл.json>.', 'Образец: %s.' %
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr scope <акт> -.', 'Образец: %s.' %
                                                 o.kom('example scope')))
     akt = zagruzit(argv[0])
-    d = o.chitat_vhod(argv[1], 'файл круга')
+    d = o.chitat_vhod(argv[1], 'вход круга', o.kom('ncr scope', argv[0], '-'))
     osnova = d.get('basis')
     if osnova not in OSNOVY:
         raise o.vhod('basis — одно из: %s.' % ', '.join(OSNOVY))
@@ -640,7 +644,7 @@ def scope(argv):
     t.append('\nДальше: где эти детали физически — все пять мест: установлено у заказчика, у заказчика, в пути, НЗП '
              'у станка, склад готовой продукции. Место, которое никто не проверял, — checked: false, это не ноль. '
              'Ответственных не ставь (owner: null). Образец: %s. Затем: %s.' % (
-                 o.kom('example locate'), o.kom('ncr locate', akt['ncr_ref'], '<файл.json>')))
+                 o.kom('example locate'), o.kom('ncr locate', akt['ncr_ref'], '-')))
     if vs and vs['vopros']:
         # вопрос о сторно — человеку; его ответ модель вносит полем файла круга и повторяет scope
         return 0, 'OK', o.skazhi(vs['vopros'], o.rabota('\n'.join(t)) + (
@@ -654,12 +658,12 @@ def scope(argv):
 
 def locate(argv):
     if len(argv) < 2:
-        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr locate <акт> <файл.json>.', 'Образец: %s.' %
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr locate <акт> -.', 'Образец: %s.' %
                                                 o.kom('example locate')))
     akt = zagruzit(argv[0])
     if akt.get('qty_suspect') is None:
-        raise o.vhod('сначала круг подозрительных: %s.' % o.kom('ncr scope', akt['ncr_ref'], '<файл.json>'))
-    d = o.chitat_vhod(argv[1], 'файл мест')
+        raise o.vhod('сначала круг подозрительных: %s.' % o.kom('ncr scope', akt['ncr_ref'], '-'))
+    d = o.chitat_vhod(argv[1], 'вход мест', o.kom('ncr locate', argv[0], '-'))
     spisok = d.get('containment')
     if not isinstance(spisok, list) or not spisok:
         raise o.vhod('нужен список «containment» — по месту на строку.')
@@ -776,7 +780,7 @@ def history(argv):
     t.append('\nДальше — выход к заказчику: условия уведомления из договора каждого заказчика (дословная цитата и '
              'окно), заказы на эти детали со сроком и состоянием отгрузки. Окна в договоре нет — так и запиши, срок '
              'не придумывай. Образец: %s. Затем: %s.' % (o.kom('example escape'),
-                                                          o.kom('ncr escape', akt['ncr_ref'], '<файл.json>')))
+                                                          o.kom('ncr escape', akt['ncr_ref'], '-')))
     return 0, 'OK', o.rabota('\n'.join(t))
 
 
@@ -820,12 +824,12 @@ def okno_dogovora(z):
 
 def escape(argv):
     if len(argv) < 2:
-        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr escape <акт> <файл.json>.', 'Образец: %s.' %
+        raise o.Otkaz(11, 'USAGE', o.ne_proshla('нужно: ncr escape <акт> -.', 'Образец: %s.' %
                                                 o.kom('example escape')))
     akt = zagruzit(argv[0])
     if not akt.get('done', {}).get('locate'):
-        raise o.vhod('сначала пять мест: %s.' % o.kom('ncr locate', akt['ncr_ref'], '<файл.json>'))
-    d = o.chitat_vhod(argv[1], 'файл выхода к заказчику')
+        raise o.vhod('сначала пять мест: %s.' % o.kom('ncr locate', akt['ncr_ref'], '-'))
+    d = o.chitat_vhod(argv[1], 'вход выхода к заказчику', o.kom('ncr escape', argv[0], '-'))
     okna = {}
     for z in d.get('contracts') or []:
         w = okno_dogovora(z)
@@ -1187,7 +1191,7 @@ def write(argv):
     netu = [(kom, chto) for k, kom, chto in SHAGI_AKTA if not akt.get('done', {}).get(k)]
     if netu:
         raise o.vhod('акт ещё не собран — нет: %s. Следующая команда: %s.' % (
-            ', '.join(c for _, c in netu), o.kom(netu[0][0], akt['ncr_ref'], '<файл.json>' if netu[0][0] !=
+            ', '.join(c for _, c in netu), o.kom(netu[0][0], akt['ncr_ref'], '-' if netu[0][0] !=
                                                  'ncr history' else '<файл|нет>')))
     papka = papka_dokumentov(akt['ncr_ref'])
     put_akt = os.path.join(papka, 'акт.md')
@@ -1223,7 +1227,7 @@ def write(argv):
         sohranit(akt)
         t.append('Скажи человеку: «Цепочка стоит на шаге 2: требование не найдено, акт заблокирован. Изоляция и '
                  'уведомления — в силе. Когда требование найдётся — пришлите его, акт запишется и подтвердится '
-                 'заново». Найдётся — %s, затем %s.' % (o.kom('ncr requirement', akt['ncr_ref'], '<файл.json>'),
+                 'заново». Найдётся — %s, затем %s.' % (o.kom('ncr requirement', akt['ncr_ref'], '-'),
                                                         o.kom('ncr write', akt['ncr_ref'])))
         return 0, 'OK', o.rabota('\n'.join(t))
     if 1 in akt['chain']['gates_passed']:

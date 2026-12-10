@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import sys
 
 from qualitylib import razbor as Z
 
@@ -213,12 +214,71 @@ def svoya_zapis(put):
     return False
 
 
-def chitat_vhod(put, chto='файл'):
-    """Файл, который пишет модель: не из папок записей программы."""
+# ---------------------------------------------------------------- стандартный ввод
+
+# Вход модели и слова человека — стандартным вводом (аргумент «-», 6.6.1): служебного файла нет, и пути человеку
+# не утекают (экзамен 6.6: «Вход записан в `.backlog/vvod/ncr-….json`»). Как у постановки 0.8 и финансов 6.4.
+# Прежний вход файлом программа понимает, но не предлагает.
+METKA = 'VHOD'
+METKA_OTVETA = 'OTVET'
+_VVOD = []
+
+
+def standartnyy_vvod():
+    """Текст стандартного ввода (читается один раз за вызов). Ввода нет или он с клавиатуры — пусто, а не ожидание
+    без конца."""
+    if not _VVOD:
+        if sys.stdin is None or sys.stdin.isatty():
+            b = b''
+        else:
+            b = sys.stdin.buffer.read() if hasattr(sys.stdin, 'buffer') else sys.stdin.read().encode('utf-8')
+        try:
+            _VVOD.append(b.decode('utf-8-sig').replace('\r\n', '\n'))
+        except UnicodeDecodeError:
+            _VVOD.append(None)
+    return _VVOD[0]
+
+
+def kak_vvod(komanda, metka=METKA, chto='JSON'):
+    """Как передать вход: команда с «-» и heredoc оболочки."""
+    if "<<'" not in komanda:
+        komanda = "%s <<'%s'" % (komanda, metka)
+    return '%s, следом %s, последней строкой %s' % (komanda, chto, metka)
+
+
+def iz_vvoda(chto, komanda, metka=METKA, chem='JSON'):
+    t = standartnyy_vvod()
+    if t is None:
+        raise vhod('%s пришёл не в UTF-8. Передай его стандартным вводом из Bash: %s.' % (
+            chto, kak_vvod(komanda, metka, chem)))
+    if not t.strip():
+        raise vhod('%s не пришёл: после «-» передай его стандартным вводом — %s. Ничего не записано.' % (
+            chto, kak_vvod(komanda, metka, chem)))
+    return t
+
+
+def chitat_vhod(put, chto='файл', komanda=None):
+    """Вход модели: «-» — JSON стандартным вводом; иначе файл (прежний путь), но не из папок записей программы."""
+    if put == '-':
+        t = iz_vvoda(chto, komanda or kom('<команда>', '-'))
+        try:
+            return json.loads(t)
+        except ValueError as e:
+            raise vhod('%s — не JSON: %s. Проверь запятые и кавычки и передай снова. Ничего не записано.' % (chto, e))
     if svoya_zapis(put):
-        raise vhod('%s «%s» лежит в папке записей программы — туда свои файлы не клади, там её записи. Запиши свою '
-                   'часть в другой файл, например в .backlog/vvod/, и повтори команду с ним.' % (chto, put))
+        raise vhod('%s «%s» лежит в папке записей программы — там её записи. Передай свою часть стандартным вводом: '
+                   'вместо пути «-» и %s.' % (chto, put, kak_vvod('', METKA).strip()))
     return chitat_json(put, chto)
+
+
+def chitat_tekst_vhoda(put, chto='файл', komanda=None):
+    """Текстовый вход модели (кандидаты): «-» — стандартный ввод; иначе файл."""
+    if put == '-':
+        return iz_vvoda(chto, komanda or kom('<команда>', '-'), chem='текст')
+    if not os.path.isfile(put):
+        return None
+    with open(put, encoding='utf-8-sig', errors='replace') as f:
+        return f.read()
 
 
 def chitat_json(put, chto='файл'):
@@ -273,7 +333,9 @@ def kom(*chasti):
     """Следующая команда — полной строкой запуска. Первая часть — сама команда («capa spc»), остальные — аргументы."""
     if not chasti:
         return KOM
-    return ' '.join((KOM, chasti[0]) + tuple(_argument(x) for x in chasti[1:]))
+    s = ' '.join((KOM, chasti[0]) + tuple(_argument(x) for x in chasti[1:]))
+    # «-» — вход стандартным вводом (6.6.1): heredoc прямо в команде, чтобы модель не заводила файл под вход
+    return s + " <<'%s'" % METKA if chasti[-1] == '-' else s
 
 
 def skazhi(tekst, dalshe=''):
@@ -281,49 +343,60 @@ def skazhi(tekst, dalshe=''):
 
 
 def sprosi(vopros, ref):
-    return ('СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением, без своих добавлений:\n«%s»\n\n'
-            'Его ответ запиши как есть, его словами, ничего не добавляя, своим инструментом записи файла в %s и '
-            'выполни:\n%s\n' % (vopros.strip(), FAYL_OTVETA, komanda_otveta(ref)))
+    return ('СПРОСИ ЧЕЛОВЕКА дословно, одним сообщением, без своих добавлений:\n«%s»\n\n%s' % (
+        vopros.strip(), kak_otvet(ref)))
 
 
-# ---------------------------------------------------------------- слова человека — файлом
+def kak_otvet(ref):
+    """Как передать ответ человека: дословно стандартным вводом, без файла."""
+    return ('Его ответ передай программе дословно, ничего не добавляя, стандартным вводом — без файла:\n%s\n'
+            'его слова как есть\n%s\n' % (komanda_otveta(ref) + " <<'%s'" % METKA_OTVETA, METKA_OTVETA))
 
-# Слова человека идут в программу файлом, а не строкой команды: кавычки, «&», «;», «$(…)» в ответе сломали бы
-# команду или выполнились бы в оболочке (проверка Кими 06.12). Ключ — как у всего набора.
+
+# ---------------------------------------------------------------- слова человека — стандартным вводом
+
+# Слова человека идут в программу стандартным вводом (6.6.1), а не строкой команды: кавычки, «&», «;», «$(…)» в
+# ответе сломали бы команду или выполнились бы в оболочке (проверка Кими 06.12). Прежний ключ файла «@имя»
+# (.backlog/vvod/<имя>.txt — так пишут сценарии стенда) программа понимает, но не предлагает.
 RX_VVOD = re.compile(r'^otvet=@([A-Za-z][A-Za-z0-9_-]{0,39})$')
-FAYL_OTVETA = '.backlog/vvod/otvet.txt'
 
 
 def komanda_otveta(ref):
-    return kom('answer', ref, 'otvet=@otvet')
+    return kom('answer', ref, 'otvet=-')
 
 
 def klyuch_otveta(argv, ref):
-    """Аргументы answer после номера акта → ключ файла. Слова в самой команде не принимаются и не повторяются."""
+    """Аргументы answer после номера акта → «-» (стандартный ввод) или ключ прежнего файла. Слова в самой команде
+    не принимаются и не повторяются."""
+    if argv == ['otvet=-']:
+        return '-'
     m = RX_VVOD.match(argv[0]) if len(argv) == 1 else None
     if not m:
-        raise Otkaz(11, 'USAGE', ne_proshla(
-            'слова человека в команде не принимаю — только файлом.',
-            'Запиши его ответ как есть своим инструментом записи файла в %s и выполни: %s' % (
-                FAYL_OTVETA, komanda_otveta(ref))))
+        raise Otkaz(11, 'USAGE', ne_proshla('слова человека в команде не принимаю.', kak_otvet(ref)))
     return m.group(1)
 
 
 def slova_iz_fayla(klyuch, ref):
-    """Текст .backlog/vvod/<ключ>.txt. Прочитанный файл убирается: один ответ — на один вопрос, прежнее «да» не
-    подтвердит следующий пункт, если модель повторит команду, не спросив человека."""
+    """Слова человека: «-» — стандартный ввод; иначе прежний файл .backlog/vvod/<ключ>.txt, который после чтения
+    убирается: один ответ — на один вопрос, прежнее «да» не подтвердит следующий пункт, если модель повторит
+    команду, не спросив человека."""
+    if klyuch == '-':
+        t = standartnyy_vvod()
+        if t is None or not t.strip():
+            raise vhod('ответа человека нет: стандартный ввод %s. Ничего не записано. Задай вопрос, если ещё не '
+                       'задал, и передай его ответ дословно — %s' % (
+                           'не в UTF-8' if t is None else 'пуст', kak_otvet(ref)))
+        return t.strip()
     put = os.path.join('.backlog', 'vvod', klyuch + '.txt')
     try:
         with open(put, 'rb') as f:
             b = f.read()
     except OSError:
-        raise vhod('файла %s нет — ответа человека нет. Задай вопрос, запиши его ответ как есть своим инструментом '
-                   'записи файла в этот файл и выполни: %s' % (put.replace(os.sep, '/'), komanda_otveta(ref)))
+        raise vhod('ответа человека нет. Задай вопрос и передай его ответ дословно — %s' % kak_otvet(ref))
     try:
         t = b.decode('utf-16') if b[:2] in (b'\xff\xfe', b'\xfe\xff') else b.decode('utf-8-sig')
     except UnicodeDecodeError:
-        raise vhod('файл %s не в UTF-8 — запиши ответ человека заново инструментом записи файла.' %
-                   put.replace(os.sep, '/'))
+        raise vhod('ответ человека пришёл не в UTF-8 — передай его стандартным вводом: %s' % kak_otvet(ref))
     try:
         os.remove(put)
     except OSError:
@@ -331,8 +404,14 @@ def slova_iz_fayla(klyuch, ref):
     return t.replace('\r\n', '\n').strip()
 
 
+# пути и имена файлов в работе модели — только для неё (экзамен 6.6: «…\\.supply\\otvet.md», «.quality/документы/…»)
+PUTI = re.compile(r'\.quality|_Моды|\.(?:md|json|csv|html)\b')
+TIHO = ('Пути и имена файлов здесь — для тебя: человеку покажи содержимое, а путь, папку и имя файла не называй.')
+
+
 def rabota(tekst):
-    return 'ТВОЯ РАБОТА, человека не спрашивай. ' + tekst.strip() + '\n'
+    t = tekst.strip()
+    return 'ТВОЯ РАБОТА, человека не спрашивай. ' + t + ('\n\n' + TIHO if PUTI.search(t) else '') + '\n'
 
 
 def ne_proshla(chto, dalshe):
