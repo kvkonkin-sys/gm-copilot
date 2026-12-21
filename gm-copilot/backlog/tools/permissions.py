@@ -11,11 +11,25 @@
 Префикс — ровно та строка, которой навык зовёт программу. В установленном пакете GM Copilot — команда Python из
 gm-copilot/python.txt и полный путь к входной программе, только из отпечатков пакета (launch.VHODY и «Ход работы»):
 подложенный в tools/ файл разрешения не получит. Правило без «*» — для вызова без аргументов (проверка готовности).
+GigaCowork, который не пускает Python по имени, зовёт те же программы через Node-обёртку py.cjs пакета
+(launch.OBERTKA): ему — ещё и правила «<обёртка> "<полный путь к входной программе>"», ровно для тех же программ
+и только если py.cjs есть в отпечатках. Пути в правилах — только полные, к пакету этой установки (~/.co-pilot/gm-copilot
+или <рабочая папка>/gm-copilot при установке --v-papku): правила лежат в настройках пользователя и действуют во всех папках,
+и правило с путём от рабочей папки открыло бы без вопроса подложенный в любую папку gm-copilot/… (ревью 11.12). Общих
+правил на обёртку («<обёртка> *») нет: она запустила бы любой файл .py.
+Правило набора с путём от рабочей папки (так писали установки до глобальной) уходит всегда — и при разрешении, и при
+снятии, и при установке (pochistit). При установке уходит и правило GM Copilot 5.x с путём от рабочей папки; полное правило
+5.x к поставке, которая ещё стоит на диске, остаётся.
 Правила набора GM Copilot, которых нет в нынешнем наборе, уходят и при разрешении, и при снятии: старые программы этой
 установки (после обновления) и правила установок, которых больше нет на диске (папку перенесли или удалили). Снять —
 ещё и все правила этой установки. Правила другой живой установки GM Copilot на той же машине не трогаются (проверка Кими
 03.12: снятие в одной папке снимало их у всех установок, а обновление оставляло правила первой версии).
-Вне пакета (исходники) — «python3|python|py tools/<программа>.py». Перед правкой кладёт рядом копию
+Переходный период (часть навыков на Node, их правила пишет permissions.cjs): правило программы на JS («… x.cjs») этой
+программе не своё — не разбирается и не снимается ни при разрешении, ни при снятии. permissions.cjs держит то же
+правило с другой стороны: правило Python этой установки снимает при разрешении, только если x.py в пакете заменила
+x.cjs; правила этой программы для программ без .cjs оставляет.
+Вне пакета (исходники) правил не пишет: путь в них был бы от рабочей папки; снятие убирает правила прежней формы
+«python3|python|py tools/<программа>.py». Перед правкой кладёт рядом копию
 .razreshit-<время>.bak. Чужие правила не трогает. Профиля среды нет — пропускает. После правки среду нужно
 перезапустить.
 Ответ — строка `BL <код> <слово> .backlog/otvet.md`.
@@ -41,7 +55,7 @@ except Exception as _sboy:  # исходники мода без ядра ряд
             os.makedirs('.backlog', exist_ok=True)
             with open(os.path.join('.backlog', 'otvet.md'), 'w', encoding='utf-8') as _f:
                 _f.write('СКАЖИ ЧЕЛОВЕКУ дословно: «Модуль проверки пакета GM Copilot пропал или испорчен — программу не '
-                         'запускаю. Распакуйте архив GM Copilot заново и запустите установку: install.py.» И закончи.\n')
+                         'запускаю. Распакуйте архив GM Copilot заново и запустите установку: install.cjs.» И закончи.\n')
             print('BL 12 integrity .backlog/otvet.md')
         except OSError:
             print('BL 12 integrity -')
@@ -68,11 +82,17 @@ def programmy():
 # Правило набора — ровно та форма, что пишет эта программа: «<python.txt> "<…>/gm-copilot/<часть>/tools/<программа>.py"»,
 # голое или с « *», у GigaCode — в Bash(…). Чужое правило, где путь пакета лишь встречается (git -C, rg, свой скрипт
 # в похожей папке), не наше (проверка Fable 03.12: снятие и разрешение удаляли такие правила человека).
-RX_PRAVILO = re.compile(r'^(?:call "[^"]+"|"[^"]+"|[^\s"]+) "([^"]+/gm-copilot)/(?:backlog|portfolio|intent-to-spec)/tools/'
+# Через обёртку: «ELECTRON_RUN_AS_NODE=1 "$GIGATOOL_NODE" "[<…>/]gm-copilot/backlog/tools/py.cjs" "<…программа>.py"».
+# Пакет — в любой папке, имя его папки — gm-copilot: глобальный (~/.co-pilot/gm-copilot) и в рабочей папке (--v-papku). Путь
+# программы и обёртки — полный или от рабочей папки («gm-copilot/…»: так писали установки до глобальной, такое правило
+# уходит всегда). Группы: 1 — папка пакета из пути программы, 2 — папка пакета из пути обёртки (если она есть).
+RX_PRAVILO = re.compile(r'^(?:ELECTRON_RUN_AS_NODE=1 "\$GIGATOOL_NODE" "((?:[^"]+/)?gm-copilot)/backlog/tools/py\.cjs"|'
+                        r'call "[^"]+"|"[^"]+"|[^\s"]+) "((?:[^"]+/)?gm-copilot)/(?:backlog|portfolio|intent-to-spec)/tools/'
                         r'[^"/]+\.py"(?: \*)?$')
 
 
-def prefiksy():
+def prefiksy(obertka=False):
+    """Префиксы правил; obertka — ещё и те же программы через Node-обёртку py.cjs (для GigaCowork)."""
     py = launch and launch.python(__file__)
     if py:  # установленный пакет GM Copilot: навыки зовут программы полным путём той командой Python, что записал установщик
         try:
@@ -82,7 +102,10 @@ def prefiksy():
         celi = [os.path.join(ZDES, t + '.py') for t in launch.vhody(__file__) if 'backlog/tools/%s.py' % t in otp]
         if 'portfolio/tools/portfolio.py' in otp:  # «Ход работы» — соседняя папка пакета со своей сверкой
             celi.append(os.path.join(launch.koren(__file__), 'portfolio', 'tools', 'portfolio.py'))
-        return ['%s "%s"' % (py, c.replace('\\', '/')) for c in celi]
+        pary = [(py, celi)]  # только полные пути: так их пишет в навыки установка (install.podstavit)
+        if obertka and 'backlog/tools/py.cjs' in otp and callable(getattr(launch, 'obertka', None)):
+            pary.append((launch.obertka(ZDES), celi))  # навыки среды и следующая команда программ — полным путём
+        return ['%s "%s"' % (n, c.replace('\\', '/')) for n, cc in pary for c in cc]
     return ['%s tools/%s.py' % (py, t) for t in programmy() for py in ('python3', 'python', 'py')]
 
 
@@ -90,14 +113,24 @@ def v_pakete():
     return bool(launch and launch.python(__file__))
 
 
-def koren_pravila(stroka):
-    """Папка gm-copilot/ установки, чью программу открывает правило; не правило набора GM Copilot — ''."""
+def _razobrat(stroka):
     if not isinstance(stroka, str):
-        return ''
+        return None
     if stroka.startswith('Bash(') and stroka.endswith(')'):
         stroka = stroka[5:-1]
-    m = RX_PRAVILO.match(stroka.replace('\\', '/'))
-    return m.group(1) if m else ''
+    return RX_PRAVILO.match(stroka.replace('\\', '/'))
+
+
+def koren_pravila(stroka):
+    """Папка gm-copilot/ установки, чью программу открывает правило; не правило набора GM Copilot — ''."""
+    m = _razobrat(stroka)
+    return m.group(2) if m else ''
+
+
+def otnositelnoe(stroka):
+    """Правило набора, где путь программы или обёртки — от рабочей папки: оно открывает gm-copilot/… любой папки."""
+    m = _razobrat(stroka)
+    return bool(m) and any(g is not None and not os.path.isabs(g) for g in m.groups())
 
 
 def _odno(a, b):
@@ -146,14 +179,16 @@ def prezhnee_pravilo(stroka):
 
 
 def snimaetsya(stroka, svoi, snyat):
-    """Правило набора GM Copilot, которое уходит: его установки нет на диске; или это правило этой установки — при снятии
-    любое, при разрешении то, чего нет в нынешнем наборе svoi. Правила другой живой установки остаются. Правило
-    GM Copilot 5.x уходит, если оно не живой установки в другой папке."""
+    """Правило набора GM Copilot, которое уходит: путь в нём от рабочей папки; его установки нет на диске; или это правило
+    этой установки — при снятии любое, при разрешении то, чего нет в нынешнем наборе svoi. Правила другой живой
+    установки (полные пути) остаются. Правило GM Copilot 5.x уходит, если оно не живой установки в другой папке."""
     if not v_pakete():
         return False
     k = koren_pravila(stroka)
     if not k:
         return prezhnee_pravilo(stroka)
+    if otnositelnoe(stroka):  # путь от рабочей папки: открывает подложенный gm-copilot/… любой папки — уходит всегда
+        return True
     if _odno(k, launch.koren(__file__)):
         return snyat or stroka not in svoi
     return _ischezla(k)
@@ -221,13 +256,76 @@ def gigacode(put, P, snyat):
     return 0, ''
 
 
+def prezhnee_otnositelnoe(stroka):
+    """Правило GM Copilot 5.x с путём от рабочей папки («bz-conveyor-…/tools/bz.py»): оно открывает поставку конвейера
+    в любой папке."""
+    if not isinstance(stroka, str):
+        return False
+    if stroka.startswith('Bash(') and stroka.endswith(')'):
+        stroka = stroka[5:-1]
+    m = RX_PRAVILO_5.match(stroka.replace('\\', '/'))
+    return bool(m) and (not m.group(1) or not os.path.isabs(m.group(1)))
+
+
+def lishnee(stroka):
+    """Правило, которое уходит при установке: правило набора с путём от рабочей папки или установки, которой нет на
+    диске; правило GM Copilot 5.x с путём от рабочей папки или к поставке, которой нет. Полное правило 5.x к живой
+    поставке остаётся."""
+    k = koren_pravila(stroka)
+    if not k:
+        return prezhnee_otnositelnoe(stroka) or prezhnee_pravilo(stroka)
+    return otnositelnoe(stroka) or _ischezla(k)
+
+
+def pochistit(dom=None):
+    """Для установщика: из настроек GigaCowork и GigaCode — правила набора с путями от рабочей папки и правила
+    установок, которых нет на диске; правила GM Copilot 5.x с путями от рабочей папки и к пропавшей поставке (lishnee). Новых правил не пишет, «ask» и «deny» человека не трогает. → [(среда, снято,
+    копия настроек)]; настройки не читаются — (среда, -1, почему)."""
+    dom = dom or os.path.expanduser('~')
+    out = []
+    for imya, put in (('GigaCowork', os.path.join(dom, '.wsc', 'config', 'opencode.json')),
+                      ('GigaCode', os.path.join(dom, '.gigacode', 'settings.json'))):
+        if not os.path.isfile(put):
+            continue
+        try:
+            d = _prochitat(put)
+            if imya == 'GigaCowork':
+                bash = (d.get('permission') or {}).get('bash') if isinstance(d.get('permission'), dict) else None
+                izm = [k for k, v in bash.items() if v == 'allow' and lishnee(k)] if isinstance(bash, dict) else []
+                for k in izm:
+                    bash.pop(k)
+            else:
+                allow = (d.get('permissions') or {}).get('allow') if isinstance(d.get('permissions'), dict) else None
+                izm = [p for p in allow if lishnee(p)] if isinstance(allow, list) else []
+                if izm:
+                    d['permissions']['allow'] = [p for p in allow if p not in izm]
+            kopiya = ''
+            if izm:
+                kopiya = _kopiya(put)
+                with open(put, 'w', encoding='utf-8') as f:
+                    json.dump(d, f, ensure_ascii=False, indent=2)
+            out.append((imya, len(izm), kopiya))
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            out.append((imya, -1, str(e)[:120]))
+    return out
+
+
 def main(argv):
     snyat = bool(argv) and argv[0] == 'snyat'
     dom = os.path.expanduser('~')
-    sredy = [('GigaCowork', os.path.join(dom, '.wsc', 'config', 'opencode.json'), cowork),
-             ('GigaCode', os.path.join(dom, '.gigacode', 'settings.json'), gigacode)]
-    P, itog, neudach = prefiksy(), [], 0
-    for imya, put, f in sredy:
+    if not snyat and not v_pakete():  # исходники: путь программы — только от папки исходников, а такого правила нет
+        os.makedirs(os.path.dirname(OTVET), exist_ok=True)
+        with open(OTVET, 'w', encoding='utf-8') as f:
+            f.write('СКАЖИ ЧЕЛОВЕКУ дословно: «Это исходники набора, а не установленный пакет: правил не пишу — путь '
+                    'в них был бы от рабочей папки и открыл бы такую же папку где угодно. Поставьте набор установщиком '
+                    'и разрешите из него.»\n')
+        print('BL 0 nechego .backlog/otvet.md')
+        return 0
+    # GigaCowork зовёт программы и через обёртку py.cjs, GigaCode — только Python напрямую
+    sredy = [('GigaCowork', os.path.join(dom, '.wsc', 'config', 'opencode.json'), cowork, prefiksy(obertka=True)),
+             ('GigaCode', os.path.join(dom, '.gigacode', 'settings.json'), gigacode, prefiksy())]
+    itog, neudach = [], 0
+    for imya, put, f, P in sredy:
         if not os.path.exists(put):
             continue
         try:

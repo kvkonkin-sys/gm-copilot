@@ -60,14 +60,21 @@ OBRAZCY = {'new': 'находка.json', 'requirement': 'требование.js
            'candidates': 'kandidaty.md', '8d': '8d.json', 'flag': 'флаг.json', 'redact': 'просьбы.json'}
 
 
+def _python():
+    """Начало следующей команды: Node-обёртка пакета, если программу запустила она (правило — launch.obertka_zapuska
+    ядра, его загрузил run.py), иначе — Python, что её запустил."""
+    f = getattr(sys.modules.get('launch'), 'obertka_zapuska', None)
+    return (f and f()) or '"%s"' % sys.executable.replace('\\', '/')
+
+
 def _komanda():
     """Как звать программу дальше: в установленном наборе — через run.py ядра (сверка отпечатков), иначе прямо."""
     paket = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(ZDES))))  # tools→код→quality→modules
     run = os.path.join(paket, 'backlog', 'tools', 'run.py')
-    py = sys.executable.replace('\\', '/')
+    py = _python()
     if os.path.isfile(run):
-        return '"%s" "%s" quality tools/quality.py' % (py, run.replace('\\', '/'))
-    return '"%s" "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
+        return '%s "%s" quality tools/quality.py' % (py, run.replace('\\', '/'))
+    return '%s "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
 
 
 def otvetit(kod, slovo, tekst):

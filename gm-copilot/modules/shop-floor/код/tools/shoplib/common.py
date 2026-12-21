@@ -83,21 +83,28 @@ def say(text, then=''):
     return 'СКАЖИ ЧЕЛОВЕКУ дословно:\n«%s»\n\n%s' % (text, then or 'Больше ничего не делай.\n')
 
 
+def _python():
+    """Начало следующей команды: Node-обёртка пакета, если программу запустила она (правило — launch.obertka_zapuska
+    ядра, его загрузил run.py), иначе — Python, что её запустил."""
+    import sys
+    f = getattr(sys.modules.get('launch'), 'obertka_zapuska', None)
+    return (f and f()) or '"%s"' % sys.executable.replace('\\', '/')
+
+
 def module_command(module, prog):
     """Готовая команда программы другого модуля набора: в установленном пакете — через run.py ядра (сверка
     отпечатков), в исходниках — прямо; программы нет — None (тогда команды в ответе нет)."""
-    import sys
-    py = sys.executable.replace('\\', '/')
+    py = _python()
     here = os.path.abspath(__file__)          # <модули>/shop-floor/код/tools/shoplib/common.py
     mods = here
     for _ in range(5):
         mods = os.path.dirname(mods)
     run = os.path.join(os.path.dirname(mods), 'backlog', 'tools', 'run.py')
     if os.path.isfile(run) and os.path.isfile(os.path.join(mods, module, 'код', *prog.split('/'))):
-        return '"%s" "%s" %s %s' % (py, run.replace('\\', '/'), module, prog)
+        return '%s "%s" %s %s' % (py, run.replace('\\', '/'), module, prog)
     direct = os.path.join(mods, module, 'код', *prog.split('/'))
     if os.path.isfile(direct):
-        return '"%s" "%s"' % (py, direct.replace('\\', '/'))
+        return '%s "%s"' % (py, direct.replace('\\', '/'))
     return None
 
 

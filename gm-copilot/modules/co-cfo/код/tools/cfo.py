@@ -74,13 +74,20 @@ class Стоп(Exception):
 
 # ---------------------------------------------------------------- ответ, ввод, место
 
+def _python():
+    """Начало следующей команды: Node-обёртка пакета, если программу запустила она (правило — launch.obertka_zapuska
+    ядра, его загрузил run.py), иначе — Python, что её запустил."""
+    f = getattr(sys.modules.get('launch'), 'obertka_zapuska', None)
+    return (f and f()) or '"%s"' % sys.executable.replace('\\', '/')
+
+
 def команда():
-    py = sys.executable.replace('\\', '/')
+    py = _python()
     мод = os.path.dirname(os.path.dirname(ZDES))
     run = os.path.join(os.path.dirname(os.path.dirname(мод)), 'backlog', 'tools', 'run.py')
     if os.path.isfile(run):
-        return '"%s" "%s" co-cfo tools/cfo.py' % (py, run.replace('\\', '/'))
-    return '"%s" "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
+        return '%s "%s" co-cfo tools/cfo.py' % (py, run.replace('\\', '/'))
+    return '%s "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
 
 
 CMD = команда()
@@ -97,8 +104,7 @@ def ответ(код, слово, текст):
                 os.remove(р)
             except OSError:
                 pass
-    # запустили не из рабочей папки — путь к ответу полный, чтобы его нашли оттуда, откуда звали
-    print('CF %d %s %s' % (код, слово, (os.path.abspath(п) if os.getcwd() != НАЧАЛО else п).replace(os.sep, '/')))
+    print('CF %d %s %s' % (код, слово, п.replace(os.sep, '/')))
     return код
 
 
@@ -116,18 +122,6 @@ def работа(текст):
 
 def не_прошла(текст):
     return Стоп(10, 'INPUT', 'КОМАНДА НЕ ПРОШЛА: %s' % текст)
-
-
-def рабочая_папка():
-    """Рабочая папка установленного набора — та, где лежит пакет gm-copilot (tools → код → co-cfo → modules → пакет);
-    в исходниках мода её нет — None."""
-    пакет = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(ZDES))))
-    if os.path.isfile(os.path.join(пакет, 'backlog', 'tools', 'run.py')):
-        return os.path.dirname(пакет)
-    return None
-
-
-НАЧАЛО = os.getcwd()
 
 
 КОНЕЦ_СЛОВ = 'SLOVA'
@@ -166,8 +160,6 @@ def ввод(значение):
     if not м:
         return значение
     п = os.path.join('.backlog', 'vvod', м.group(1) + '.txt')
-    if not os.path.isfile(п) and os.path.isfile(os.path.join(НАЧАЛО, п)):
-        п = os.path.join(НАЧАЛО, п)
     try:
         with open(п, 'rb') as f:
             б = f.read()
@@ -3119,13 +3111,8 @@ def status():
 
 def main(арг):
     ПРОЧИТАНО[:] = []
-    # экзамен 08: модель запускала программу из папки базы знаний — программа не видела настроек и шла в запасную папку.
-    # Пути из аргументов — от папки, где её запустили; работает она всегда из рабочей папки набора.
-    раб = рабочая_папка()
-    if раб and os.path.normcase(os.path.abspath(os.getcwd())) != os.path.normcase(os.path.abspath(раб)):
-        арг = [re.sub(r'^((?:osv|calendar|folder)=)(.+)$', lambda м: м.group(1) + os.path.abspath(м.group(2)), а)
-               for а in арг]
-        os.chdir(раб)
+    # Рабочая папка — текущая: пакет стоит один на машину, рабочих папок много, и из места пакета рабочую не вывести.
+    # Данные — в подпапках текущей папки (прежде программа переходила в папку рядом с пакетом).
     try:
         if not арг or арг[0] not in ('go', 'answer', 'reset', 'status', 'kb'):
             raise Стоп(11, 'USAGE', 'КОМАНДА НЕ ПРОШЛА: команды — go <вид>, answer <вид> <вопрос> -, reset <вид>, '

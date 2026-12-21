@@ -98,23 +98,42 @@ def v_pakete(cwd=None, koren=None):
     return c == k or c.startswith(k + os.sep)
 
 
+def _papki_python():
+    """Папки установленного Python — там рабочей папки не бывает."""
+    return {os.path.dirname(os.path.realpath(sys.executable)), sys.base_prefix, sys.prefix}
+
+
+def ne_v_rabochey(cwd=None, koren=None):
+    """Программу пакета запустили из папки Python? Экзамен GM Copilot 11.12: модель делала `cd` в папку Python и звала
+    `./python.exe`; программа писала туда данные и ответ, модель читала старый ответ из рабочей папки. Другие папки не
+    трогаем: пакет бывает и не внутри рабочей папки."""
+    koren = koren or KOREN
+    if not os.path.isfile(os.path.join(koren, 'python.txt')):
+        return False  # исходники, тесты
+    c = os.path.normcase(os.path.realpath(cwd or os.getcwd())).rstrip(os.sep)
+    for p in _papki_python():
+        p = os.path.normcase(os.path.realpath(p)).rstrip(os.sep)
+        if p and (c == p or c.startswith(p + os.sep)):
+            return True
+    return False
+
+
 def ne_iz_paketa(protokol='BL', papka='.backlog'):
-    """Запуск из папки пакета — отказ с кодом 10 до всякой записи: ответ кладётся в рабочую папку рядом с пакетом."""
-    if not v_pakete():
+    """Запуск из папки пакета или из папки Python — отказ с кодом 10 до всякой записи. Рабочая папка — та, откуда
+    запускают программу; по месту кода её не узнать (пакет стоит один на машину, ~/.co-pilot), поэтому ответ — в
+    вывод, файла нет: писать некуда, кроме папки, откуда запускать нельзя."""
+    if v_pakete():
+        tekst = ('ТВОЯ РАБОТА: команда запущена из папки набора «%s», а работать нужно из рабочей папки человека — '
+                 'той, что открыта в среде: там лежат данные навыков. Перейди в неё и повтори ту же команду ровно как '
+                 'написана. Человеку об этом не говори.\n' % os.path.realpath(KOREN))
+    elif ne_v_rabochey():
+        tekst = ('ТВОЯ РАБОТА: команда запущена из папки Python, а работать нужно из рабочей папки человека — той, что '
+                 'открыта в среде: там лежат данные навыков. Перейди в неё и повтори ту же команду ровно как написана: '
+                 'Python — полным путём, в его папку не переходи. Человеку об этом не говори.\n')
+    else:
         return
-    rab = os.path.dirname(os.path.realpath(KOREN))
-    tekst = ('ТВОЯ РАБОТА: команда запущена из папки набора, а работать нужно из рабочей папки «%s» — там лежат '
-             'данные навыков. Перейди в неё (cd "%s") и повтори ту же команду. Человеку об этом не говори.\n'
-             % (rab, rab))
-    try:
-        otvet = os.path.join(rab, papka, 'otvet.md')
-        os.makedirs(os.path.dirname(otvet), exist_ok=True)
-        with open(otvet, 'w', encoding='utf-8') as f:
-            f.write(tekst)
-        print('%s 10 papka %s' % (protokol, otvet.replace(os.sep, '/')))
-    except OSError:
-        print('%s 10 papka -' % protokol)
-        print(tekst)
+    print('%s 10 papka -' % protokol)
+    print(tekst)
     sys.exit(10)
 
 
@@ -144,10 +163,10 @@ def verify(protokol='BL', papka='.backlog'):
 
 def otkaz(chto, protokol='BL', papka='.backlog', mod=False):
     """Ответ «код 12»: что сказать человеку — в otvet.md; записать нельзя — строка протокола без файла."""
-    chto_delat = ('Распакуйте архив этого мода заново рядом с install.py и запустите установку: install.py. Архив '
+    chto_delat = ('Распакуйте архив этого мода заново рядом с install.cjs и запустите установку: install.cjs. Архив '
                   'своего мода, собранного настройкой, лежит в рабочей папке: gm-copilot-mod-<имя>-<дата>.zip. Мод '
                   'больше не нужен — удалите его папку gm-copilot/mods/<имя> и запустите установку' if mod else
-                  'Распакуйте архив GM Copilot заново и запустите установку: install.py')
+                  'Распакуйте архив GM Copilot заново и запустите установку: install.cjs')
     try:
         otvet = os.path.join(os.getcwd(), papka, 'otvet.md')
         os.makedirs(os.path.dirname(otvet), exist_ok=True)

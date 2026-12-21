@@ -27,7 +27,7 @@ except Exception as _sboy:  # исходники без ядра рядом — 
             os.makedirs('.backlog', exist_ok=True)
             with open(os.path.join('.backlog', 'otvet.md'), 'w', encoding='utf-8') as _f:
                 _f.write('СКАЖИ ЧЕЛОВЕКУ дословно: «Модуль проверки пакета GM Copilot пропал или испорчен — программу не '
-                         'запускаю. Распакуйте архив GM Copilot заново и запустите установку: install.py.» И закончи.\n')
+                         'запускаю. Распакуйте архив GM Copilot заново и запустите установку: install.cjs.» И закончи.\n')
             print('BL 12 integrity .backlog/otvet.md')
         except OSError:
             print('BL 12 integrity -')

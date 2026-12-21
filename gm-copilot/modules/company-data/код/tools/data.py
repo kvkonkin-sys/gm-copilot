@@ -98,14 +98,21 @@ def show(p):
     return p.replace(os.sep, '/')
 
 
+def _python():
+    """Начало следующей команды: Node-обёртка пакета, если программу запустила она (правило — launch.obertka_zapuska
+    ядра, его загрузил run.py), иначе — Python, что её запустил."""
+    f = getattr(sys.modules.get('launch'), 'obertka_zapuska', None)
+    return (f and f()) or '"%s"' % sys.executable.replace('\\', '/')
+
+
 def command():
     """Как модели звать программу дальше: через run.py установленного набора, иначе напрямую."""
-    py = sys.executable.replace('\\', '/')
+    py = _python()
     mod_dir = os.path.dirname(os.path.dirname(ZDES))
     run = os.path.join(os.path.dirname(os.path.dirname(mod_dir)), 'backlog', 'tools', 'run.py')
     if os.path.isfile(run):
-        return '"%s" "%s" %s tools/data.py' % (py, run.replace('\\', '/'), MOD)
-    return '"%s" "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
+        return '%s "%s" %s tools/data.py' % (py, run.replace('\\', '/'), MOD)
+    return '%s "%s"' % (py, os.path.abspath(__file__).replace('\\', '/'))
 
 
 CMD = command()

@@ -128,18 +128,25 @@ def safe_name(s, fallback='без-номера'):
     return t[:60] or fallback
 
 
+def _python():
+    """Начало следующей команды: Node-обёртка пакета, если программу запустила она (правило — launch.obertka_zapuska
+    ядра, его загрузил run.py), иначе — Python, что её запустил."""
+    f = getattr(sys.modules.get('launch'), 'obertka_zapuska', None)
+    return (f and f()) or '"%s"' % sys.executable.replace('\\', '/')
+
+
 def launcher(module, script):
     """Строка запуска программы другого модуля набора, которая выполнится как есть: в установленном наборе — через
     run.py ядра, в исходниках — прямо файлом модуля. Нет ни того, ни другого — None (команды в ответе не будет)."""
     tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     modules = os.path.dirname(os.path.dirname(os.path.dirname(tools)))      # tools → код → модуль → модули
-    py = sys.executable.replace('\\', '/')
+    py = _python()
     run = os.path.join(os.path.dirname(modules), 'backlog', 'tools', 'run.py')
     if os.path.isfile(run):
-        return '"%s" "%s" %s tools/%s' % (py, run.replace('\\', '/'), module, script)
+        return '%s "%s" %s tools/%s' % (py, run.replace('\\', '/'), module, script)
     direct = os.path.join(modules, module, 'код', 'tools', script)
     if os.path.isfile(direct):
-        return '"%s" "%s"' % (py, direct.replace('\\', '/'))
+        return '%s "%s"' % (py, direct.replace('\\', '/'))
     return None
 
 

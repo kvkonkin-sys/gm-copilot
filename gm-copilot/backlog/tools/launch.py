@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Как модели звать инструмент в установленном пакете GM Copilot.
 
-Пакет: <рабочая папка>/gm-copilot/backlog/tools/<инструмент>.py, рядом с gm-copilot/ — python.txt, его пишет установщик
+Пакет: <корень>/gm-copilot/backlog/tools/<инструмент>.py (корень — ~/.co-pilot или рабочая папка при установке
+--v-papku), в gm-copilot/ — python.txt, его пишет установщик
 (install.py): та команда Python, что запустила установку, в виде, который понимает оболочка среды — из простых знаков
 как есть, иначе на Windows короткое имя или «call "…"» (cmd /c срезает кавычки в начале строки), не на Windows — в
 кавычках (python_dlya_obolochki).
@@ -31,6 +32,51 @@ def vhody(put=None):
 # разделителей cmd ( ) = , ; и кавычки ' (проверка Fable 03.12: путь с «(», «=» или «,» ставился и ломался в cmd)
 RX_PYTHON = re.compile(r'^(?:call "([^"&|<>^%!$`]+)"|"([^"&|<>^%!$`]+)"|([^\s"&|<>^%!$`()=,;\']+))$')
 BEZ_KAVYCHEK = re.compile(r'^[A-Za-z0-9_./:~+-]+$')  # такой путь одинаково понимают cmd, PowerShell и bash
+# Среда, которая не даёт звать Python по имени, пропускает его полным путём из .cjs под встроенным Node: обёртка py.cjs
+# рядом с программами находит Python сама. %s — папка программ. Та же строка — OBERTKA в py.cjs.
+OBERTKA = 'ELECTRON_RUN_AS_NODE=1 "$GIGATOOL_NODE" "%s/py.cjs"'
+
+
+def obertka(tools):
+    """Команда, которой навык зовёт программу через Node-обёртку: «<обёртка> "<программа>" <аргументы>». Путь к
+    обёртке — всегда полный: путь от рабочей папки в навыке и в правиле разрешения открыл бы без вопроса подложенную
+    в любую папку копию (ревью 11.12)."""
+    return OBERTKA % os.path.abspath(tools).replace('\\', '/')
+
+
+# py.cjs кладёт в среду программы полный путь к себе: программа, запущенная через обёртку, и следующую команду
+# называет через неё — в среде, которая не пускает Python по имени, команда с Python не пройдёт. Та же строка — в py.cjs.
+SREDA_OBERTKI = 'OBERTKA_PY_CJS'
+
+
+def cherez_obertku(put):
+    """Папка программ пакета, если программу запустила обёртка py.cjs этого же пакета; иначе ''."""
+    p = os.environ.get(SREDA_OBERTKI, '')
+    tools = os.path.join(koren(put), 'backlog', 'tools')
+    svoya = os.path.join(tools, 'py.cjs')
+    if not p or not os.path.isfile(p) or not os.path.isfile(svoya):
+        return ''
+    try:
+        return tools if os.path.samefile(p, svoya) else ''
+    except OSError:
+        return ''
+
+
+def obertka_zapuska(put=None):
+    """Команда обёртки пакета (полным путём), если программу запустила обёртка py.cjs этого пакета; иначе ''. put —
+    файл программы в пакете (по умолчанию этот модуль). Одно правило для всех, кто называет следующую команду: ядро
+    (nachalo) и программы модулей под run.py, «Ход работы» — у них свой Python, а обёртка та же."""
+    tools = cherez_obertku(put or __file__)
+    return obertka(tools) if tools else ''
+
+
+def nachalo(put):
+    """Начало команды, которой модель зовёт программу пакета дальше: обёртка, если программа запущена через неё, иначе
+    Python из python.txt; None — не пакет (или python.txt не годится)."""
+    py = python(put)
+    if not py:
+        return None
+    return obertka_zapuska(put) or py
 
 
 # Слова человека — файлом, а не в командной строке: одинаково на Windows, Маке и Linux. Кавычки не спасают ни в одной
@@ -188,8 +234,9 @@ def python(put):
 
 
 def command(put):
-    """«<python> "<полный путь к инструменту>"» в пакете; None — не пакет (или python.txt не годится)."""
-    py = python(put)
+    """«<python> "<полный путь к инструменту>"» в пакете — или «<обёртка> "<…>"», если программа запущена через
+    обёртку (nachalo); None — не пакет (или python.txt не годится)."""
+    py = nachalo(put)
     if not py:
         return None
     return '%s "%s"' % (py, os.path.abspath(put).replace('\\', '/'))
